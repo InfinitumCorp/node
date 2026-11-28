@@ -39,6 +39,7 @@ is_uint "$DAILY_MB" || { echo "DAILY_MB must be a whole number of MB" >&2; exit 
 for h in $HOURS; do is_uint "$h" && [ "$h" -le 23 ] || { echo "HOURS must be hours from 0 to 23, separated by spaces" >&2; exit 1; }; done
 n="$(printf '%s' "$SSID" | wc -c)"
 [ "$n" -ge 1 ] && [ "$n" -le 32 ] || { echo "SSID must be 1 to 32 bytes" >&2; exit 1; }
+[ "$(printf '%s' "$SSID" | tr -d '[:cntrl:]' | wc -c)" = "$n" ] || { echo "SSID can't contain control characters" >&2; exit 1; }
 case "${NODE_KEY:-}" in ''|nr_*) ;; *) echo "NODE_KEY must be the key from the app, starting with nr_" >&2; exit 1 ;; esac
 case "${NODE_KEY:-}" in *[!A-Za-z0-9_-]*) echo "NODE_KEY has characters a Nøde key never has; copy it again from the app" >&2; exit 1 ;; esac
 case "${NODE_API:-https://}" in https://*|http://127.0.0.1:*|http://127.0.0.1/*) ;; *) echo "NODE_API must start with https://" >&2; exit 1 ;; esac

@@ -28,6 +28,7 @@ cp /etc/config/wireless /tmp/wireless.orig
 for bad in "MAX_MBPS=fast" "MAX_MBPS=0" "DAILY_MB=-5" "HOURS=8 25" "SSID=this-network-name-is-far-too-long-for-wifi" "NODE_KEY=abc" "NODE_KEY=nr_a;rm" "NODE_API=http://example.com" "NODE_API=http://127.0.0.1.evil.example"; do
   env "$bad" ROLE=home sh ./nod-setup.sh 2>/dev/null && fail "setup accepted $bad"
 done
+SSID="$(printf 'Nøde\tguest')" ROLE=home sh ./nod-setup.sh 2>/dev/null && fail "setup accepted a network name with a tab in it"
 cmp -s /etc/config/wireless /tmp/wireless.orig || fail "a refused setup changed the Wi-Fi config"
 [ ! -s /etc/config/node ] || fail "a refused setup wrote /etc/config/node"
 
