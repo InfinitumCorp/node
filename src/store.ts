@@ -47,6 +47,8 @@ export interface Router {
 }
 
 export const MAX_ROUTERS_PER_HOTSPOT = 10;
+/** Enough for a small chain of venues; stops one account filling the map. */
+export const MAX_HOTSPOTS_PER_OWNER = 20;
 /** Routers check in every 5 minutes; three missed check-ins and the hotspot leaves the public map. */
 export const ROUTER_LIVE_MS = 20 * 60_000;
 
@@ -184,6 +186,8 @@ export function openStore(sql: Sql) {
     // ---- hotspots ----
     async addHotspot(owner: string, h: { name: string; kind: HotspotKind; ssid: string; lat: number; lng: number; limits?: Partial<HostLimits> }, now = Date.now()): Promise<Hotspot> {
       await init();
+      const n = await sql.get<{ n: number }>("SELECT COUNT(*) AS n FROM hotspots WHERE owner = ?", owner);
+      if (Number(n?.n ?? 0) >= MAX_HOTSPOTS_PER_OWNER) throw new RangeError(`An account can have up to ${MAX_HOTSPOTS_PER_OWNER} hotspots.`);
       const hid = id("hs");
       const limits = { ...DEFAULT_LIMITS, ...h.limits, guestIsolation: true as const };
       // Stored to about 150 m only: a host's exact address is never kept.

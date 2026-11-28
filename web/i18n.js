@@ -245,6 +245,7 @@ const RU = {
   "hours must be a list of hours 0-23.": "Часы — это список чисел от 0 до 23.",
   "Cumulus ID can't be reached right now. Try again shortly.": "Cumulus ID сейчас недоступен. Попробуйте чуть позже.",
   "A hotspot can have up to {n} routers.": "К точке можно привязать не больше {n} роутеров.",
+  "An account can have up to {n} hotspots.": "В одном аккаунте может быть не больше {n} точек.",
   "{field} is required (up to {max} characters).": "Заполните поле «{field}» (не больше {max} символов).",
   "{field} must be a number from {lo} to {hi}.": "«{field}» — число от {lo} до {hi}.",
   "{field} can't contain control characters.": "В поле «{field}» не должно быть служебных символов.",
@@ -266,6 +267,7 @@ export function apiError(msg) {
   if ((m = /^(\w+) is required \(up to (\d+) characters\)\.$/.exec(msg))) return t("{field} is required (up to {max} characters).", { field: t(m[1]), max: m[2] });
   if ((m = /^(\w+) must be a number from (-?[\d.]+) to (-?[\d.]+)\.$/.exec(msg))) return t("{field} must be a number from {lo} to {hi}.", { field: t(m[1]), lo: m[2], hi: m[3] });
   if ((m = /^(\w+) can't contain control characters\.$/.exec(msg))) return t("{field} can't contain control characters.", { field: t(m[1]) });
+  if ((m = /^An account can have up to (\d+) hotspots\.$/.exec(msg))) return t("An account can have up to {n} hotspots.", { n: m[1] });
   if ((m = /^A hotspot can have up to (\d+) routers\.$/.exec(msg))) return t("A hotspot can have up to {n} routers.", { n: m[1] });
   return t(msg);
 }

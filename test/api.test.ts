@@ -481,3 +481,14 @@ test("the Workers static headers carry the same CSP as the app", () => {
   const line = headers.split(/\r?\n/).find((l) => l.trim().startsWith("Content-Security-Policy:"))!;
   assert.equal(line.split(": ").slice(1).join(": ").trim(), CSP);
 });
+
+test("one account can run up to 20 hotspots", async () => {
+  const a = await boot();
+  await a.call("PUT", "/api/me/consent", { as: "cid_many", body: { choices: { host_bandwidth: true } } });
+  const add = (i: number) => a.call("POST", "/api/me/hotspots", { as: "cid_many", body: { name: `Spot ${i}`, kind: "business", lat: 10, lng: 10 } });
+  for (let i = 0; i < 20; i++) assert.equal((await add(i)).status, 201);
+  const r = await add(20);
+  assert.equal(r.status, 409);
+  assert.equal(r.json.error, "An account can have up to 20 hotspots.");
+  a.close();
+});

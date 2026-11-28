@@ -673,6 +673,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "An account can have up to 20 hotspots.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
