@@ -99,7 +99,8 @@ for radio in $(uci show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-device$/
   uci set "wireless.node_ap_$radio.network=guest"
   uci set "wireless.node_ap_$radio.ssid=$SSID"
   uci set "wireless.node_ap_$radio.encryption=owe"      # Enhanced Open: encrypted without a password
-  uci set "wireless.node_ap_$radio.isolate=1"
+  uci set "wireless.node_ap_$radio.isolate=1"          # guests on this radio can't reach each other
+  uci set "wireless.node_ap_$radio.bridge_isolate=1"   # nor guests on the router's other radios
   uci set "wireless.node_ap_$radio.disabled=1"           # nod-limits.sh enables it when sharing is on
   # mesh link
   [ "$MESH" = 1 ] || continue

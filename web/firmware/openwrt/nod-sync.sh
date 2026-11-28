@@ -111,6 +111,13 @@ else
     logger -t node "sync: guests now share the speed cap fairly"
   fi
 
+  # Routers set up before guests on different radios were kept apart in the bridge.
+  changed_iso=0
+  for iface in $(uci show wireless | sed -n "s/^wireless\.\(node_ap_[^.=]*\)=wifi-iface$/\1/p"); do
+    if [ "$(uci -q get "wireless.$iface.bridge_isolate" || true)" != 1 ]; then uci set "wireless.$iface.bridge_isolate=1"; changed_iso=1; fi
+  done
+  if [ "$changed_iso" = 1 ]; then uci commit wireless; wifi reload; logger -t node "sync: guests on different radios are now kept apart"; fi
+
   if [ -n "$ssid" ] && [ "${#ssid}" -le 32 ]; then
     changed_ssid=0
     for iface in $(uci show wireless | sed -n "s/^wireless\.\(node_ap_[^.=]*\)=wifi-iface$/\1/p"); do

@@ -42,6 +42,7 @@ want node.settings.max_mbps 12
 want wireless.node_ap_radio0.ssid "Nøde"
 want wireless.node_ap_radio0.network guest
 want wireless.node_ap_radio0.isolate 1
+want wireless.node_ap_radio0.bridge_isolate 1
 want wireless.node_ap_radio0.disabled 1
 want wireless.default_radio0.ssid HomeNet
 want network.guest.ipaddr 10.77.0.1
@@ -128,10 +129,12 @@ if command -v curl >/dev/null 2>&1 || { opkg update >/dev/null 2>&1 && opkg inst
   rm -f /tmp/node-updated
   uci -q delete sqm.node_guest.eqdisc_opts; uci -q delete sqm.node_guest.iqdisc_opts; uci commit sqm   # a router set up before fair sharing
   uci -q delete firewall.node_guest_nolan.proto; uci commit firewall                                     # and before the all-protocols fix
+  uci -q delete wireless.node_ap_radio0.bridge_isolate; uci commit wireless                              # and before radios were kept apart
   uci set firewall.node_guest_dns.proto=udp; uci commit firewall                                         # and before DNS over TCP
   uci del_list firewall.node_guest_nolan.dest_ip=100.64.0.0/10; uci del_list firewall.node_guest_nolan.dest_ip=169.254.0.0/16; uci commit firewall
   /usr/sbin/nod-sync
   want firewall.node_guest_nolan.proto all
+  want wireless.node_ap_radio0.bridge_isolate 1
   want firewall.node_guest_dns.proto "tcp udp"
   want firewall.node_guest_nolan.dest_ip "192.168.0.0/16 172.16.0.0/12 10.0.0.0/8 100.64.0.0/10 169.254.0.0/16"
   /usr/sbin/nod-sync; want firewall.node_guest_nolan.dest_ip "192.168.0.0/16 172.16.0.0/12 10.0.0.0/8 100.64.0.0/10 169.254.0.0/16"   # no duplicates
@@ -233,10 +236,5 @@ sh ./nod-uninstall.sh
 gone wireless.node_mesh_radio0
 gone wireless.node_mesh_radio1
 gone wireless.node_ap_radio1
-
-echo "== probe (informational): bridge port isolation support in this image"
-grep -rn "isolate" /lib/netifd /usr/share/hostap /lib/wifi 2>/dev/null | head -20 || true
-grep -c "isolate" /sbin/netifd 2>/dev/null || true
-strings /sbin/netifd 2>/dev/null | grep -i isolat | head -5 || true
 
 echo "ALL OK"
