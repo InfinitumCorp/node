@@ -591,7 +591,8 @@ async function renderSign() {
     <article class="sign"></article>`;
   const draw = (codes) => {
     // Each line in the first language, with the second underneath in smaller type.
-    const line = (key, cls = "") => codes.map((c, i) => `<span class="${i ? "sign-alt" : cls}" lang="${c}">${esc(tIn(c, key))}</span>`).join(codes.length > 1 ? "<br>" : "");
+    const line = (key, vars) => codes.map((c, i) => `<span class="${i ? "sign-alt" : ""}" lang="${c}">${esc(tIn(c, key, vars))}</span>`).join(codes.length > 1 ? "<br>" : "");
+    const ranges = hourRanges(h.limits?.hours ?? []).map(([a, b]) => `${a}–${b}`).join(", ");
     const art = $(".sign");
     art.setAttribute("lang", codes[0]);
     art.innerHTML = `
@@ -600,6 +601,7 @@ async function renderSign() {
       <p>${line("Join the network")}</p>
       <p class="sign-ssid">${esc(h.ssid)}</p>
       <p>${line("No password. Guests are on their own network, kept apart from ours.")}</p>
+      ${ranges ? `<p>${line("Shares {ranges}", { ranges })}</p>` : ""}
       ${h.note ? `<p class="sign-note">${esc(h.note)}</p>` : ""}
       <div class="sign-qr"></div>
       <p class="fine">${line("Scan to check it's working, report a problem or find more free Wi-Fi:")} ${esc(location.host)}</p>`;
