@@ -43,7 +43,7 @@ test("translations keep their placeholders", () => {
 
 test("API errors the web app can show are translated", async () => {
   const src = readFileSync(new URL("../src/app.ts", import.meta.url), "utf8") + readFileSync(new URL("../src/store.ts", import.meta.url), "utf8");
-  for (const msg of ["Sign in with Cumulus ID.", "No such hotspot.", "Request too large.", "hours must be a list of hours 0-23."]) {
+  for (const msg of ["Sign in with Cumulus ID.", "No such hotspot.", "Request too large.", "hours must be a list of hours 0-23.", "Too many measurements. Try again in a minute."]) {
     assert.ok(src.includes(msg), `server still says "${msg}"`);
     assert.ok(msg in ru, msg);
   }
