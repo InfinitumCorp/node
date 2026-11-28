@@ -66,3 +66,4 @@ On the router, `nod-status` shows the settings, the last check and recent log li
 | "too hot" | The router stops sharing above 85 °C. Give it air. |
 | "daily limit reached" | Raise **Guest data per day**, or wait until midnight. |
 | No Nøde network | Check that sharing is started in the app and the hour is ticked (no hours ticked means any time). |
+| The network name didn't change | Wi-Fi allows 32 bytes, and letters like ø or Cyrillic count as 2. A longer name is refused and the router keeps the old one (`logread -e node` says so). Choose a shorter name in the app. |
