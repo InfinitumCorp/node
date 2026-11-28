@@ -449,6 +449,7 @@ async function renderHost() {
       <div class="grid">
         <label class="field"><span>${t("Name people see")}</span><input type="text" name="hname" maxlength="60" required value="${esc(h.name)}"></label>
         <label class="field"><span>${t("Wi-Fi network name")}</span><input type="text" name="ssid" maxlength="32" required value="${esc(h.ssid)}"></label>
+        <label class="field wide"><span>${t("Note for guests (on its page and sign)")}</span><input type="text" name="note" maxlength="140" placeholder="${esc(t("e.g. Ask at the counter if it doesn't connect."))}" value="${esc(h.note ?? "")}"></label>
       </div>
       ${limitsForm(h.limits)}<div class="row start"><button>${t("Save changes")}</button>${h.kind === "business" ? `<button type="button" data-activity>${t("Busy hours")}</button>` : ""}<a class="button" href="#/sign/${esc(h.id)}">${t("Print a sign")}</a><button type="button" data-share>${t("Share link")}</button><button type="button" class="link danger" data-remove>${t("Remove this hotspot")}</button></div><div data-out class="fine" aria-live="polite"></div>
       <p class="fine" data-quality></p>
@@ -470,7 +471,7 @@ async function renderHost() {
       ev.preventDefault();
       const f = el.elements;
       try {
-        await api("PATCH", `/api/me/hotspots/${h.id}`, { name: f.namedItem("hname").value, ssid: f.namedItem("ssid").value, limits: readLimits(el) });
+        await api("PATCH", `/api/me/hotspots/${h.id}`, { name: f.namedItem("hname").value, ssid: f.namedItem("ssid").value, note: f.namedItem("note").value, limits: readLimits(el) });
         el.querySelector("[data-out]").textContent = h.kind === "phone" || f.namedItem("ssid").value === h.ssid ? t("Saved.") : t("Saved. Paired routers switch to the new network name within 5 minutes.");
       }
       catch (e) { el.querySelector("[data-out]").textContent = e.message; }
@@ -598,6 +599,7 @@ async function renderSign() {
       <p>${line("Join the network")}</p>
       <p class="sign-ssid">${esc(h.ssid)}</p>
       <p>${line("No password. Guests are on their own network, kept apart from ours.")}</p>
+      ${h.note ? `<p class="sign-note">${esc(h.note)}</p>` : ""}
       <div class="sign-qr"></div>
       <p class="fine">${line("Scan to check it's working, report a problem or find more free Wi-Fi:")} ${esc(location.host)}</p>`;
     $(".sign-qr").append(qrSvg(url));
@@ -624,6 +626,7 @@ async function renderSpot() {
       <p class="muted">${t("Free Wi-Fi")} · ${esc(t(h.kind))}</p>
       <h2>${esc(h.name)}</h2>
       <p>${t("Join the network")} <strong>${esc(h.ssid)}</strong></p>
+      ${h.note ? `<p class="note">${esc(h.note)}</p>` : ""}
       <p class="${h.status === "sharing" ? "" : "warn"}">${esc(status)}${h.verified ? ` <span class="tag ok">${t("live")}</span>` : ""}</p>
       <div class="row start"><button data-measure="${esc(h.id)}">${t("I'm on it")}</button>${problemPicker(h.id)}</div>
       <p class="fine"><a href="#/find">${t("Find free Wi-Fi near you")}</a></p>

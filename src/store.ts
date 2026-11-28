@@ -62,6 +62,8 @@ export interface Hotspot {
   /** While set and in the future, the hotspot is paused: not on the map and its routers stop sharing. */
   pausedUntil: number | null;
   limits: HostLimits;
+  /** A short line for guests, shown on the hotspot's page and sign ("" for none). */
+  note: string;
   owner?: string;
   updatedAt: number;
 }
@@ -95,6 +97,7 @@ export function openStore(sql: Sql) {
     return {
       id: String(r.id), name: String(r.name), kind: r.kind as HotspotKind, ssid: String(r.ssid), area: String(r.area),
       lat: c.lat, lng: c.lng, active: Boolean(r.active), pausedUntil: r.paused_until == null ? null : Number(r.paused_until), limits: JSON.parse(String(r.limits)) as HostLimits,
+      note: r.note == null ? "" : String(r.note),
       updatedAt: Number(r.updated_at), ...(withOwner ? { owner: String(r.owner) } : {}),
     };
   };
@@ -131,6 +134,7 @@ export function openStore(sql: Sql) {
       await sql.run("DELETE FROM router_days WHERE router IN (SELECT id FROM routers WHERE owner = ?)", cid);
       await sql.run("DELETE FROM routers WHERE owner = ?", cid);
       await sql.run("DELETE FROM hotspot_pauses WHERE hotspot IN (SELECT id FROM hotspots WHERE owner = ?)", cid);
+      await sql.run("DELETE FROM hotspot_notes WHERE hotspot IN (SELECT id FROM hotspots WHERE owner = ?)", cid);
       await sql.run("DELETE FROM problem_reports WHERE hotspot IN (SELECT id FROM hotspots WHERE owner = ?)", cid);
       await sql.run("DELETE FROM problem_seen WHERE hotspot IN (SELECT id FROM hotspots WHERE owner = ?)", cid);
       await sql.run("DELETE FROM venue_sessions WHERE hotspot IN (SELECT id FROM hotspots WHERE owner = ?)", cid);
@@ -148,6 +152,7 @@ export function openStore(sql: Sql) {
       await sql.run("DELETE FROM router_days WHERE router IN (SELECT id FROM routers WHERE hotspot = ?)", hid);
       await sql.run("DELETE FROM routers WHERE hotspot = ?", hid);
       await sql.run("DELETE FROM hotspot_pauses WHERE hotspot = ?", hid);
+      await sql.run("DELETE FROM hotspot_notes WHERE hotspot = ?", hid);
       await sql.run("DELETE FROM problem_reports WHERE hotspot = ?", hid);
       await sql.run("DELETE FROM problem_seen WHERE hotspot = ?", hid);
       await sql.run("DELETE FROM venue_sessions WHERE hotspot = ?", hid);
@@ -182,7 +187,7 @@ export function openStore(sql: Sql) {
     },
     async hotspot(hid: string, owner?: string): Promise<Hotspot | null> {
       await init();
-      const r = await sql.get(`SELECT h.*, p.until AS paused_until FROM hotspots h LEFT JOIN hotspot_pauses p ON p.hotspot = h.id WHERE h.id = ?`, hid);
+      const r = await sql.get(`SELECT h.*, p.until AS paused_until, n.note AS note FROM hotspots h LEFT JOIN hotspot_pauses p ON p.hotspot = h.id LEFT JOIN hotspot_notes n ON n.hotspot = h.id WHERE h.id = ?`, hid);
       if (!r || (owner && r.owner !== owner)) return null;
       return toHotspot(r, Boolean(owner));
     },
@@ -192,10 +197,10 @@ export function openStore(sql: Sql) {
      */
     async publicHotspot(hid: string, now = Date.now()) {
       await init();
-      const r = await sql.get(`SELECT h.id, h.name, h.ssid, h.kind, h.active, p.until AS paused_until,
+      const r = await sql.get(`SELECT h.id, h.name, h.ssid, h.kind, h.active, p.until AS paused_until, n.note AS note,
           (SELECT COUNT(*) FROM routers r WHERE r.hotspot = h.id) AS n_routers,
           (SELECT COUNT(*) FROM routers r WHERE r.hotspot = h.id AND r.last_seen >= ? AND r.state = 'sharing') AS n_live
-        FROM hotspots h LEFT JOIN hotspot_pauses p ON p.hotspot = h.id AND p.until > ? WHERE h.id = ?`, now - ROUTER_LIVE_MS, now, hid);
+        FROM hotspots h LEFT JOIN hotspot_pauses p ON p.hotspot = h.id AND p.until > ? LEFT JOIN hotspot_notes n ON n.hotspot = h.id WHERE h.id = ?`, now - ROUTER_LIVE_MS, now, hid);
       if (!r) return null;
       const live = Number(r.n_live) > 0;
       const status = !r.active ? "off" : r.paused_until != null ? "paused" : Number(r.n_routers) > 0 && !live ? "quiet" : "sharing";
@@ -203,6 +208,7 @@ export function openStore(sql: Sql) {
         id: String(r.id), name: String(r.name), ssid: String(r.ssid), kind: r.kind as HotspotKind,
         status: status as "sharing" | "paused" | "off" | "quiet", verified: live,
         pausedUntil: r.paused_until == null ? null : Number(r.paused_until),
+        note: r.note == null ? "" : String(r.note),
       };
     },
     /** A host's week at a glance, across all their hotspots. */
@@ -224,10 +230,10 @@ export function openStore(sql: Sql) {
     },
     async myHotspots(owner: string): Promise<Hotspot[]> {
       await init();
-      return (await sql.all(`SELECT h.*, p.until AS paused_until FROM hotspots h LEFT JOIN hotspot_pauses p ON p.hotspot = h.id
+      return (await sql.all(`SELECT h.*, p.until AS paused_until, n.note AS note FROM hotspots h LEFT JOIN hotspot_pauses p ON p.hotspot = h.id LEFT JOIN hotspot_notes n ON n.hotspot = h.id
         WHERE h.owner = ? ORDER BY h.updated_at DESC`, owner)).map((r) => toHotspot(r, true));
     },
-    async updateHotspot(hid: string, owner: string, patch: { name?: string; ssid?: string; active?: boolean; pausedUntil?: number | null; limits?: Partial<HostLimits> }, now = Date.now()): Promise<Hotspot | null> {
+    async updateHotspot(hid: string, owner: string, patch: { name?: string; ssid?: string; active?: boolean; pausedUntil?: number | null; limits?: Partial<HostLimits>; note?: string }, now = Date.now()): Promise<Hotspot | null> {
       const cur = await store.hotspot(hid, owner);
       if (!cur) return null;
       const limits = { ...cur.limits, ...patch.limits, guestIsolation: true as const };
@@ -236,6 +242,10 @@ export function openStore(sql: Sql) {
       // Starting or stopping by hand ends a pause; a new pause replaces the old one.
       if (patch.pausedUntil !== undefined || patch.active !== undefined) await sql.run("DELETE FROM hotspot_pauses WHERE hotspot = ?", hid);
       if (patch.pausedUntil != null && patch.pausedUntil > now) await sql.run("INSERT INTO hotspot_pauses (hotspot, until) VALUES (?, ?)", hid, patch.pausedUntil);
+      if (patch.note !== undefined) {
+        await sql.run("DELETE FROM hotspot_notes WHERE hotspot = ?", hid);
+        if (patch.note) await sql.run("INSERT INTO hotspot_notes (hotspot, note) VALUES (?, ?)", hid, patch.note);
+      }
       return store.hotspot(hid, owner);
     },
     /**

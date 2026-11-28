@@ -292,7 +292,7 @@
         ],
         "responses": {
           "200": {
-            "description": "{hotspot:{id,name,ssid,kind,status:\"sharing\"|\"paused\"|\"off\"|\"quiet\",verified,pausedUntil}}"
+            "description": "{hotspot:{id,name,ssid,kind,status:\"sharing\"|\"paused\"|\"off\"|\"quiet\",verified,pausedUntil,note}}"
           },
           "404": {
             "description": "No such hotspot"
@@ -738,6 +738,11 @@
                       "null"
                     ],
                     "description": "Pause until this time (ms since epoch, at most 7 days ahead): off the map and routers stop sharing; null ends the pause. Start/Stop also ends it."
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 140,
+                    "description": "A line for guests shown on the hotspot page and printed sign; empty string removes it"
                   }
                 }
               }
