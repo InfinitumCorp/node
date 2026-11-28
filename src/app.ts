@@ -199,7 +199,11 @@ export function createApp(opts: Options) {
         const la = Math.max(-90, Math.min(90, lat + dl)), lo = ((lng + dg + 540) % 360) - 180;
         cells.add(geohash(la, lo, 5));
       }
-      const hotspots = (await store.nearby([...cells], now())).map((h) => ({ ...h, distanceKm: Math.round(km(lat, lng, h.lat, h.lng) * 10) / 10 }))
+      // Only what a guest needs: never the host's limits, pause, owner or update time.
+      const hotspots = (await store.nearby([...cells], now())).map((h) => ({
+        id: h.id, name: h.name, kind: h.kind, ssid: h.ssid, lat: h.lat, lng: h.lng, verified: h.verified, note: h.note,
+        hours: [...(h.limits.hours ?? [])].sort((a, b) => a - b), distanceKm: Math.round(km(lat, lng, h.lat, h.lng) * 10) / 10,
+      }))
         .sort((a, b) => a.distanceKm - b.distanceKm);
       return json(200, { hotspots });
     }

@@ -99,6 +99,8 @@ test("hosting is a separate choice; turning it off stops hotspots", async () => 
   const near = await a.call("GET", "/api/hotspots?lat=51.51&lng=-0.13");
   assert.equal(near.json.hotspots.length, 1);
   assert.equal(near.json.hotspots[0].owner, undefined, "public listing never names the host");
+  assert.equal(near.json.hotspots[0].limits, undefined, "nor shows the host's limits");
+  assert.ok(Array.isArray(near.json.hotspots[0].hours));
 
   await a.call("PUT", "/api/me/consent", { as: "cid_bob", body: { choices: { host_bandwidth: false } } });
   assert.equal((await a.call("GET", "/api/hotspots?lat=51.51&lng=-0.13")).json.hotspots.length, 0);
