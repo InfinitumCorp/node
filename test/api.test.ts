@@ -288,6 +288,12 @@ test("changing the network name reaches the router", async () => {
   const h = (await a.call("POST", "/api/me/hotspots", { as: "cid_s", body: { name: "Bar", kind: "business", lat: 1, lng: 1 } })).json.hotspot;
   const { key } = (await a.call("POST", `/api/me/hotspots/${h.id}/routers`, { as: "cid_s", body: {} })).json;
   assert.equal((await a.call("PATCH", `/api/me/hotspots/${h.id}`, { as: "cid_s", body: { ssid: "x".repeat(33) } })).status, 400);
+  const patch = (body: object) => a.call("PATCH", `/api/me/hotspots/${h.id}`, { as: "cid_s", body });
+  assert.equal((await patch({ ssid: "Кафе на углу улицы д" })).status, 400, "20 characters but 36 bytes");
+  assert.equal((await patch({ ssid: "Кафе на углу" })).status, 200, "22 bytes fits");
+  assert.equal((await patch({ ssid: "Nøde\u0007" })).status, 400);
+  assert.equal((await patch({ name: "Bad\nname" })).status, 400);
+  assert.equal((await patch({ note: "tab\there" })).status, 400);
   const r = await a.call("PATCH", `/api/me/hotspots/${h.id}`, { as: "cid_s", body: { ssid: "Nøde Bar", name: "The Bar" } });
   assert.equal(r.json.hotspot.ssid, "Nøde Bar");
   const cfg = (await a.call("GET", "/api/router/config", { headers: { authorization: `Bearer ${key}` } })).json;

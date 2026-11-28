@@ -97,7 +97,14 @@ const num = (v: unknown, lo: number, hi: number, name: string): number => {
 };
 const text = (v: unknown, max: number, name: string): string => {
   if (typeof v !== "string" || !v.trim() || v.length > max) throw new HttpError(400, `${name} is required (up to ${max} characters).`);
+  if (/[\u0000-\u001f\u007f]/.test(v)) throw new HttpError(400, `${name} can't contain control characters.`);
   return v.trim();
+};
+// Wi-Fi allows 32 bytes, not 32 characters: ø or Cyrillic letters take 2 bytes each.
+const ssidText = (v: unknown): string => {
+  const s = text(v, 32, "ssid");
+  if (new TextEncoder().encode(s).length > 32) throw new HttpError(400, "Network name is too long for Wi-Fi (32 bytes; letters like ø or Cyrillic count as 2).");
+  return s;
 };
 
 export function limitsPatch(v: unknown): Partial<HostLimits> {
@@ -353,7 +360,7 @@ export function createApp(opts: Options) {
         const kind = b.kind as HotspotKind;
         if (!HOTSPOT_KINDS.includes(kind)) throw new HttpError(400, `kind must be one of ${HOTSPOT_KINDS.join(", ")}.`);
         const h = await store.addHotspot(p.cid, {
-          name: text(b.name, 60, "name"), kind, ssid: text(b.ssid ?? "Nøde", 32, "ssid"),
+          name: text(b.name, 60, "name"), kind, ssid: ssidText(b.ssid ?? "Nøde"),
           lat: num(b.lat, -90, 90, "lat"), lng: num(b.lng, -180, 180, "lng"), limits: limitsPatch(b.limits),
         }, now());
         return json(201, { hotspot: h });
@@ -374,7 +381,7 @@ export function createApp(opts: Options) {
         const b = await body(req);
         const h = await store.updateHotspot(hm[1]!, p.cid, {
           name: b.name == null ? undefined : text(b.name, 60, "name"),
-          ssid: b.ssid == null ? undefined : text(b.ssid, 32, "ssid"),
+          ssid: b.ssid == null ? undefined : ssidText(b.ssid),
           // A line for guests on the hotspot's page and sign; "" removes it.
           note: b.note == null ? undefined : String(b.note).trim() === "" ? "" : text(String(b.note).trim(), 140, "note"),
           active: b.active == null ? undefined : Boolean(b.active),
