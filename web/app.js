@@ -1,5 +1,6 @@
 // Nøde web app. No framework; renders three views into <main> from the URL hash.
 import { placePins, ringKm } from "./radar.js";
+import { hourRanges } from "./hours.js";
 import { LANGS, apiError, choose, lang, routerState, setup, t, tIn } from "./i18n.js";
 import qrcode from "./qrcode.vendor.js";
 
@@ -75,7 +76,7 @@ async function renderFind() {
         const { hotspots } = await api("GET", `/api/hotspots?lat=${pos.coords.latitude.toFixed(3)}&lng=${pos.coords.longitude.toFixed(3)}`);
         const anyLive = hotspots.some((h) => h.verified) && hotspots.some((h) => !h.verified);
         out.innerHTML = hotspots.length ? `${anyLive ? `<label class="check"><input type="checkbox" id="liveonly"> ${t("Only show hotspots a router confirmed in the last 20 minutes")}</label>` : ""}<div class="radar-box"></div><ul class="list">${hotspots.map((h, i) => `
-          <li data-live="${h.verified ? 1 : 0}"><div><span class="pin-no" aria-hidden="true">${i + 1}</span> <strong><a href="#/spot/${esc(h.id)}">${esc(h.name)}</a></strong>${h.verified ? ` <span class="tag ok" title="${esc(t("A Nøde router reported sharing in the last 20 minutes"))}">${t("live")}</span>` : ""}<br><span class="muted">${esc(t("Network: {ssid} · about {km} km", { ssid: h.ssid, km: h.distanceKm.toLocaleString(lang) }))}</span></div>
+          <li data-live="${h.verified ? 1 : 0}"><div><span class="pin-no" aria-hidden="true">${i + 1}</span> <strong><a href="#/spot/${esc(h.id)}">${esc(h.name)}</a></strong>${h.verified ? ` <span class="tag ok" title="${esc(t("A Nøde router reported sharing in the last 20 minutes"))}">${t("live")}</span>` : ""}<br><span class="muted">${esc(t("Network: {ssid} · about {km} km", { ssid: h.ssid, km: h.distanceKm.toLocaleString(lang) }))}</span>${hoursLine(h.hours)}${h.note ? `<br><span class="fine">${esc(h.note)}</span>` : ""}</div>
           <div><span class="tag">${esc(t(h.kind))}</span><br><button data-measure="${esc(h.id)}">${t("I'm on it")}</button><br>${problemPicker(h.id)}</div></li>`).join("")}</ul>`
           : `<p class="muted">${t("No Nøde hotspots here yet. Coverage grows place by place —")} <a href="#/host">${t("host one")}</a>.</p>`;
         if (hotspots.length) out.querySelector(".radar-box").append(radar(pos.coords, hotspots));
@@ -118,6 +119,14 @@ function radar(me, hotspots) {
     svg.append(g);
   });
   return svg;
+}
+
+/** "Shares 09:00–18:00", and "probably off now" outside those hours (your clock; hotspots near you share your time zone). */
+function hoursLine(hours) {
+  const ranges = hourRanges(hours ?? []);
+  if (!ranges.length) return "";
+  const off = !hours.includes(new Date().getHours());
+  return `<br><span class="fine">${esc(t("Shares {ranges}", { ranges: ranges.map(([a, b]) => `${a}–${b}`).join(", ") }))}</span>${off ? ` <span class="tag">${t("probably off now")}</span>` : ""}`;
 }
 
 const PROBLEM_TIPS = {
@@ -449,6 +458,7 @@ async function renderHost() {
       <div class="grid">
         <label class="field"><span>${t("Name people see")}</span><input type="text" name="hname" maxlength="60" required value="${esc(h.name)}"></label>
         <label class="field"><span>${t("Wi-Fi network name")}</span><input type="text" name="ssid" maxlength="32" required value="${esc(h.ssid)}"></label>
+        <label class="field wide"><span>${t("Note for guests (on its page and sign)")}</span><input type="text" name="note" maxlength="140" placeholder="${esc(t("e.g. Ask at the counter if it doesn't connect."))}" value="${esc(h.note ?? "")}"></label>
       </div>
       ${limitsForm(h.limits)}<div class="row start"><button>${t("Save changes")}</button>${h.kind === "business" ? `<button type="button" data-activity>${t("Busy hours")}</button>` : ""}<a class="button" href="#/sign/${esc(h.id)}">${t("Print a sign")}</a><button type="button" data-share>${t("Share link")}</button><button type="button" class="link danger" data-remove>${t("Remove this hotspot")}</button></div><div data-out class="fine" aria-live="polite"></div>
       <p class="fine" data-quality></p>
@@ -470,7 +480,7 @@ async function renderHost() {
       ev.preventDefault();
       const f = el.elements;
       try {
-        await api("PATCH", `/api/me/hotspots/${h.id}`, { name: f.namedItem("hname").value, ssid: f.namedItem("ssid").value, limits: readLimits(el) });
+        await api("PATCH", `/api/me/hotspots/${h.id}`, { name: f.namedItem("hname").value, ssid: f.namedItem("ssid").value, note: f.namedItem("note").value, limits: readLimits(el) });
         el.querySelector("[data-out]").textContent = h.kind === "phone" || f.namedItem("ssid").value === h.ssid ? t("Saved.") : t("Saved. Paired routers switch to the new network name within 5 minutes.");
       }
       catch (e) { el.querySelector("[data-out]").textContent = e.message; }
@@ -589,7 +599,8 @@ async function renderSign() {
     <article class="sign"></article>`;
   const draw = (codes) => {
     // Each line in the first language, with the second underneath in smaller type.
-    const line = (key, cls = "") => codes.map((c, i) => `<span class="${i ? "sign-alt" : cls}" lang="${c}">${esc(tIn(c, key))}</span>`).join(codes.length > 1 ? "<br>" : "");
+    const line = (key, vars) => codes.map((c, i) => `<span class="${i ? "sign-alt" : ""}" lang="${c}">${esc(tIn(c, key, vars))}</span>`).join(codes.length > 1 ? "<br>" : "");
+    const ranges = hourRanges(h.limits?.hours ?? []).map(([a, b]) => `${a}–${b}`).join(", ");
     const art = $(".sign");
     art.setAttribute("lang", codes[0]);
     art.innerHTML = `
@@ -598,6 +609,8 @@ async function renderSign() {
       <p>${line("Join the network")}</p>
       <p class="sign-ssid">${esc(h.ssid)}</p>
       <p>${line("No password. Guests are on their own network, kept apart from ours.")}</p>
+      ${ranges ? `<p>${line("Shares {ranges}", { ranges })}</p>` : ""}
+      ${h.note ? `<p class="sign-note">${esc(h.note)}</p>` : ""}
       <div class="sign-qr"></div>
       <p class="fine">${line("Scan to check it's working, report a problem or find more free Wi-Fi:")} ${esc(location.host)}</p>`;
     $(".sign-qr").append(qrSvg(url));
@@ -624,6 +637,10 @@ async function renderSpot() {
       <p class="muted">${t("Free Wi-Fi")} · ${esc(t(h.kind))}</p>
       <h2>${esc(h.name)}</h2>
       <p>${t("Join the network")} <strong>${esc(h.ssid)}</strong></p>
+      ${h.note ? `<p class="note">${esc(h.note)}</p>` : ""}
+      <p class="muted">${esc(hourRanges(h.hours ?? []).length
+        ? t("Shares {ranges}", { ranges: hourRanges(h.hours).map(([a, b]) => `${a}–${b}`).join(", ") })
+        : t("Shares at any time"))}</p>
       <p class="${h.status === "sharing" ? "" : "warn"}">${esc(status)}${h.verified ? ` <span class="tag ok">${t("live")}</span>` : ""}</p>
       <div class="row start"><button data-measure="${esc(h.id)}">${t("I'm on it")}</button>${problemPicker(h.id)}</div>
       <p class="fine"><a href="#/find">${t("Find free Wi-Fi near you")}</a></p>

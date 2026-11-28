@@ -19,7 +19,7 @@ import { HOTSPOT_KINDS, PROBLEMS, type HostLimits, type HotspotKind, type Proble
  *   GET  /api/me/hotspots                 (CID) my hotspots
  *   GET  /api/me/summary                  (CID) my week as a host: hotspots sharing, live routers, guest data, problem reports
  *   POST /api/me/hotspots                 (CID, host_bandwidth consent) register a hotspot
- *   PATCH /api/me/hotspots/:id            (CID) name, ssid, active (the stop button), pausedUntil, limits
+ *   PATCH /api/me/hotspots/:id            (CID) name, ssid, note, active (the stop button), pausedUntil, limits
  *   DELETE /api/me/hotspots/:id           (CID) remove a hotspot, its routers and their history
  *   GET  /api/me/hotspots/:id/activity    (CID) the venue's own busy-hours report
  *   GET  /api/me/hotspots/:id/quality     (CID) guests' measured speed over 7 days, hidden under 10 sessions
@@ -199,7 +199,11 @@ export function createApp(opts: Options) {
         const la = Math.max(-90, Math.min(90, lat + dl)), lo = ((lng + dg + 540) % 360) - 180;
         cells.add(geohash(la, lo, 5));
       }
-      const hotspots = (await store.nearby([...cells], now())).map((h) => ({ ...h, distanceKm: Math.round(km(lat, lng, h.lat, h.lng) * 10) / 10 }))
+      // Only what a guest needs: never the host's limits, pause, owner or update time.
+      const hotspots = (await store.nearby([...cells], now())).map((h) => ({
+        id: h.id, name: h.name, kind: h.kind, ssid: h.ssid, lat: h.lat, lng: h.lng, verified: h.verified, note: h.note,
+        hours: [...(h.limits.hours ?? [])].sort((a, b) => a - b), distanceKm: Math.round(km(lat, lng, h.lat, h.lng) * 10) / 10,
+      }))
         .sort((a, b) => a.distanceKm - b.distanceKm);
       return json(200, { hotspots });
     }
@@ -371,6 +375,8 @@ export function createApp(opts: Options) {
         const h = await store.updateHotspot(hm[1]!, p.cid, {
           name: b.name == null ? undefined : text(b.name, 60, "name"),
           ssid: b.ssid == null ? undefined : text(b.ssid, 32, "ssid"),
+          // A line for guests on the hotspot's page and sign; "" removes it.
+          note: b.note == null ? undefined : String(b.note).trim() === "" ? "" : text(String(b.note).trim(), 140, "note"),
           active: b.active == null ? undefined : Boolean(b.active),
           // A pause is a moment up to a week ahead; null ends it.
           pausedUntil: b.pausedUntil === undefined ? undefined : b.pausedUntil === null ? null : Math.round(num(b.pausedUntil, now(), now() + 7 * 86_400_000, "pausedUntil")),

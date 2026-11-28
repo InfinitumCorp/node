@@ -90,3 +90,6 @@ details#history { margin-top: 12px; } details#history summary { cursor: pointer;
 .radar .pin.dim { opacity: .2; }
 .list li[hidden] { display: none; }
 .sign .sign-alt { display: block; font-size: .7em; opacity: .75; }
+.field.wide { grid-column: 1 / -1; }
+.note { border-left: 3px solid var(--accent); padding: 4px 10px; margin: 8px 0; }
+.sign .sign-note { font-size: 1.1em; font-style: italic; }

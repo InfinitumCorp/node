@@ -99,6 +99,8 @@ test("hosting is a separate choice; turning it off stops hotspots", async () => 
   const near = await a.call("GET", "/api/hotspots?lat=51.51&lng=-0.13");
   assert.equal(near.json.hotspots.length, 1);
   assert.equal(near.json.hotspots[0].owner, undefined, "public listing never names the host");
+  assert.equal(near.json.hotspots[0].limits, undefined, "nor shows the host's limits");
+  assert.ok(Array.isArray(near.json.hotspots[0].hours));
 
   await a.call("PUT", "/api/me/consent", { as: "cid_bob", body: { choices: { host_bandwidth: false } } });
   assert.equal((await a.call("GET", "/api/hotspots?lat=51.51&lng=-0.13")).json.hotspots.length, 0);
@@ -384,7 +386,17 @@ test("a sign's page shows one hotspot's network and status, never where it is", 
   assert.equal((await get()).status, "off");
   await a.call("PATCH", `/api/me/hotspots/${h.id}`, { as: "cid_s", body: { active: true } });
   const shown = await get();
-  assert.deepEqual(shown, { id: h.id, name: "Kiosk", ssid: "Nøde Kiosk", kind: "business", status: "sharing", verified: false, pausedUntil: null });
+  assert.deepEqual(shown, { id: h.id, name: "Kiosk", ssid: "Nøde Kiosk", kind: "business", status: "sharing", verified: false, pausedUntil: null, note: "", hours: [] });
+  assert.equal((await a.call("PATCH", `/api/me/hotspots/${h.id}`, { as: "cid_s", body: { note: "x".repeat(141) } })).status, 400);
+  await a.call("PATCH", `/api/me/hotspots/${h.id}`, { as: "cid_s", body: { note: "  Ask at the counter if it doesn't connect.  " } });
+  assert.equal((await get()).note, "Ask at the counter if it doesn't connect.");
+  const near = (await a.call("GET", "/api/hotspots?lat=51.5&lng=-0.12")).json.hotspots;
+  assert.equal(near.find((x: { id: string }) => x.id === h.id)?.note, "Ask at the counter if it doesn't connect.", "Find shows the note");
+  assert.equal((await a.store.hotspot(h.id, "cid_s"))!.note, "Ask at the counter if it doesn't connect.");
+  await a.call("PATCH", `/api/me/hotspots/${h.id}`, { as: "cid_s", body: { note: "" } });
+  assert.equal((await get()).note, "", "an empty note removes it");
+  await a.call("PATCH", `/api/me/hotspots/${h.id}`, { as: "cid_s", body: { limits: { hours: [19, 9, 10] } } });
+  assert.deepEqual((await get()).hours, [9, 10, 19], "its sharing hours, sorted");
   await a.call("PATCH", `/api/me/hotspots/${h.id}`, { as: "cid_s", body: { pausedUntil: T0 + 3_600_000 } });
   assert.equal((await get()).status, "paused");
   a.tick(2 * 3_600_000);
