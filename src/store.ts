@@ -133,6 +133,7 @@ export function openStore(sql: Sql) {
       await sql.run("DELETE FROM hotspot_pauses WHERE hotspot IN (SELECT id FROM hotspots WHERE owner = ?)", cid);
       await sql.run("DELETE FROM problem_reports WHERE hotspot IN (SELECT id FROM hotspots WHERE owner = ?)", cid);
       await sql.run("DELETE FROM problem_seen WHERE hotspot IN (SELECT id FROM hotspots WHERE owner = ?)", cid);
+      await sql.run("DELETE FROM venue_sessions WHERE hotspot IN (SELECT id FROM hotspots WHERE owner = ?)", cid);
       await sql.run("DELETE FROM hotspots WHERE owner = ?", cid);
       await sql.run("DELETE FROM accounts WHERE cid = ?", cid);
     },
