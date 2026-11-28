@@ -292,7 +292,7 @@
         ],
         "responses": {
           "200": {
-            "description": "{hotspot:{id,name,ssid,kind,status:\"sharing\"|\"paused\"|\"off\"|\"quiet\",verified,pausedUntil,note}}"
+            "description": "{hotspot:{id,name,ssid,kind,status:\"sharing\"|\"paused\"|\"off\"|\"quiet\",verified,pausedUntil,note,hours}}"
           },
           "404": {
             "description": "No such hotspot"

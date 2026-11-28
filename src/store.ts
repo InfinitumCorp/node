@@ -197,7 +197,7 @@ export function openStore(sql: Sql) {
      */
     async publicHotspot(hid: string, now = Date.now()) {
       await init();
-      const r = await sql.get(`SELECT h.id, h.name, h.ssid, h.kind, h.active, p.until AS paused_until, n.note AS note,
+      const r = await sql.get(`SELECT h.id, h.name, h.ssid, h.kind, h.active, h.limits, p.until AS paused_until, n.note AS note,
           (SELECT COUNT(*) FROM routers r WHERE r.hotspot = h.id) AS n_routers,
           (SELECT COUNT(*) FROM routers r WHERE r.hotspot = h.id AND r.last_seen >= ? AND r.state = 'sharing') AS n_live
         FROM hotspots h LEFT JOIN hotspot_pauses p ON p.hotspot = h.id AND p.until > ? LEFT JOIN hotspot_notes n ON n.hotspot = h.id WHERE h.id = ?`, now - ROUTER_LIVE_MS, now, hid);
@@ -209,6 +209,8 @@ export function openStore(sql: Sql) {
         status: status as "sharing" | "paused" | "off" | "quiet", verified: live,
         pausedUntil: r.paused_until == null ? null : Number(r.paused_until),
         note: r.note == null ? "" : String(r.note),
+        // When it shares (hours 0-23, empty = any time). Not sensitive, and guests need it.
+        hours: ((JSON.parse(String(r.limits)) as HostLimits).hours ?? []).slice().sort((a, b) => a - b),
       };
     },
     /** A host's week at a glance, across all their hotspots. */

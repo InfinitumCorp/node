@@ -164,6 +164,8 @@ const RU = {
   "e.g. Ask at the counter if it doesn't connect.": "например: Если не подключается, спросите у кассы.",
   "Too many measurements. Try again in a minute.": "Слишком много запросов. Попробуйте через минуту.",
   "note": "заметка",
+  "Shares {ranges}": "Раздаёт {ranges}",
+  "Shares at any time": "Раздаёт в любое время",
   "Print a sign": "Напечатать табличку",
   "Guest speed: not enough measurements in the last 7 days yet (needs {n} guests who share network quality).": "Скорость у гостей: за 7 дней пока мало замеров (нужно {n} гостей, разрешивших отчёты о качестве).",
   "Guests, last 7 days: about {sessions} sessions, typical download {down} Mbit/s, {ok}% connected.": "Гости за 7 дней: около {sessions} сеансов, обычная скорость {down} Мбит/с, подключились {ok}%.",

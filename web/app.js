@@ -1,5 +1,6 @@
 // Nøde web app. No framework; renders three views into <main> from the URL hash.
 import { placePins, ringKm } from "./radar.js";
+import { hourRanges } from "./hours.js";
 import { LANGS, apiError, choose, lang, routerState, setup, t, tIn } from "./i18n.js";
 import qrcode from "./qrcode.vendor.js";
 
@@ -627,6 +628,9 @@ async function renderSpot() {
       <h2>${esc(h.name)}</h2>
       <p>${t("Join the network")} <strong>${esc(h.ssid)}</strong></p>
       ${h.note ? `<p class="note">${esc(h.note)}</p>` : ""}
+      <p class="muted">${esc(hourRanges(h.hours ?? []).length
+        ? t("Shares {ranges}", { ranges: hourRanges(h.hours).map(([a, b]) => `${a}–${b}`).join(", ") })
+        : t("Shares at any time"))}</p>
       <p class="${h.status === "sharing" ? "" : "warn"}">${esc(status)}${h.verified ? ` <span class="tag ok">${t("live")}</span>` : ""}</p>
       <div class="row start"><button data-measure="${esc(h.id)}">${t("I'm on it")}</button>${problemPicker(h.id)}</div>
       <p class="fine"><a href="#/find">${t("Find free Wi-Fi near you")}</a></p>
