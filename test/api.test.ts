@@ -388,6 +388,8 @@ test("a sign's page shows one hotspot's network and status, never where it is", 
   assert.equal((await a.call("PATCH", `/api/me/hotspots/${h.id}`, { as: "cid_s", body: { note: "x".repeat(141) } })).status, 400);
   await a.call("PATCH", `/api/me/hotspots/${h.id}`, { as: "cid_s", body: { note: "  Ask at the counter if it doesn't connect.  " } });
   assert.equal((await get()).note, "Ask at the counter if it doesn't connect.");
+  const near = (await a.call("GET", "/api/hotspots?lat=51.5&lng=-0.12")).json.hotspots;
+  assert.equal(near.find((x: { id: string }) => x.id === h.id)?.note, "Ask at the counter if it doesn't connect.", "Find shows the note");
   assert.equal((await a.store.hotspot(h.id, "cid_s"))!.note, "Ask at the counter if it doesn't connect.");
   await a.call("PATCH", `/api/me/hotspots/${h.id}`, { as: "cid_s", body: { note: "" } });
   assert.equal((await get()).note, "", "an empty note removes it");

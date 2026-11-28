@@ -260,7 +260,8 @@ export function openStore(sql: Sql) {
       const seen = new Set<string>();
       for (const c of cells) {
         const rows = await sql.all(
-          `SELECT h.*, (SELECT COUNT(*) FROM routers r WHERE r.hotspot = h.id) AS n_routers,
+          `SELECT h.*, (SELECT note FROM hotspot_notes n WHERE n.hotspot = h.id) AS note,
+                  (SELECT COUNT(*) FROM routers r WHERE r.hotspot = h.id) AS n_routers,
                   (SELECT COUNT(*) FROM routers r WHERE r.hotspot = h.id AND r.last_seen >= ? AND r.state = 'sharing') AS n_live
              FROM hotspots h WHERE h.active = 1 AND h.area LIKE ?
               AND NOT EXISTS (SELECT 1 FROM hotspot_pauses p WHERE p.hotspot = h.id AND p.until > ?) LIMIT 200`, now - ROUTER_LIVE_MS, `${c}%`, now);
