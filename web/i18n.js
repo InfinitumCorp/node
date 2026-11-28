@@ -247,6 +247,8 @@ const RU = {
   "A hotspot can have up to {n} routers.": "К точке можно привязать не больше {n} роутеров.",
   "{field} is required (up to {max} characters).": "Заполните поле «{field}» (не больше {max} символов).",
   "{field} must be a number from {lo} to {hi}.": "«{field}» — число от {lo} до {hi}.",
+  "{field} can't contain control characters.": "В поле «{field}» не должно быть служебных символов.",
+  "Network name is too long for Wi-Fi (32 bytes; letters like ø or Cyrillic count as 2).": "Имя сети слишком длинное для Wi-Fi (32 байта; буквы вроде ø и кириллица занимают по 2).",
   // field names those errors use
   "name": "Название",
   "ssid": "Имя сети",
@@ -263,6 +265,7 @@ export function apiError(msg) {
   let m;
   if ((m = /^(\w+) is required \(up to (\d+) characters\)\.$/.exec(msg))) return t("{field} is required (up to {max} characters).", { field: t(m[1]), max: m[2] });
   if ((m = /^(\w+) must be a number from (-?[\d.]+) to (-?[\d.]+)\.$/.exec(msg))) return t("{field} must be a number from {lo} to {hi}.", { field: t(m[1]), lo: m[2], hi: m[3] });
+  if ((m = /^(\w+) can't contain control characters\.$/.exec(msg))) return t("{field} can't contain control characters.", { field: t(m[1]) });
   if ((m = /^A hotspot can have up to (\d+) routers\.$/.exec(msg))) return t("A hotspot can have up to {n} routers.", { n: m[1] });
   return t(msg);
 }
