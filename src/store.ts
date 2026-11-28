@@ -167,10 +167,16 @@ export function openStore(sql: Sql) {
       const hotspots = await store.myHotspots(cid);
       const routers = [];
       for (const h of hotspots) routers.push(...await store.routers(h.id, cid));
+      // Guests' problem reports on these hotspots: only daily counts are kept, never who sent them.
+      const problemReports = [];
+      for (const h of hotspots) {
+        for (const r of await sql.all("SELECT day, reason, n FROM problem_reports WHERE hotspot = ? ORDER BY day, reason", h.id))
+          problemReports.push({ hotspot: h.id, day: new Date(Number(r.day)).toISOString().slice(0, 10), reason: String(r.reason), count: Number(r.n) });
+      }
       return {
         account: account ? { cid: String(account.cid), jurisdiction: String(account.jurisdiction), createdAt: Number(account.created_at) } : null,
         consentLedger: await store.ledger(cid),
-        hotspots, routers,
+        hotspots, routers, problemReports,
         note: "Anonymous measurements (network quality, venue visits) are never linked to an account, so there are none to include.",
       };
     },

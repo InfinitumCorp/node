@@ -318,6 +318,10 @@ test("a person can download everything Nøde holds about them, without router ke
   assert.equal(r.json.hotspots[0].name, "Home");
   assert.equal(r.json.routers[0].name, "Attic");
   assert.equal(r.json.routers[0].days[0].usedMb, 42);
+  assert.deepEqual(r.json.problemReports, []);
+  for (const session of ["s1", "s2"]) await a.store.addProblem(h.id, session, "slow", Date.UTC(2026, 10, 28, 12));
+  const reports = (await a.call("GET", "/api/me/export", { as: "cid_x" })).json.problemReports;
+  assert.deepEqual(reports, [{ hotspot: h.id, day: "2026-11-28", reason: "slow", count: 2 }]);
   const text = JSON.stringify(r.json);
   assert.ok(!text.includes(key) && !text.includes("key_hash"), "no key and no key hash");
   a.close();
