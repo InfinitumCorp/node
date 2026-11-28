@@ -647,6 +647,10 @@ async function route() {
   const tab = name === "sign" ? "host" : name === "spot" ? "find" : name;
   document.querySelectorAll(".tabs a").forEach((a) => (a.dataset.tab === tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
   try { await render(); } catch (e) { view.innerHTML = `<section class="card"><p class="error">${esc(e.message)}</p></section>`; }
+  // The tab title follows the view; a hotspot page uses the hotspot's name.
+  const titles = { find: t("Find Wi-Fi"), privacy: t("Your data"), host: t("Host"), sign: t("Print a sign") };
+  const heading = name === "spot" ? view.querySelector("h2")?.textContent : titles[name] ?? titles.find;
+  document.title = heading ? `${heading} · Nøde` : "Nøde";
 }
 
 function languagePicker() {
