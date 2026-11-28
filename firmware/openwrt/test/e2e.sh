@@ -119,9 +119,14 @@ echo "== sync and update against a stand-in Nøde site (uhttpd)"
 # The package mirror is sometimes slow from CI, so try a few times before skipping.
 for try in 1 2 3; do
   command -v curl >/dev/null 2>&1 && break
-  opkg update >/dev/null 2>&1 && opkg install curl >/dev/null 2>&1 && break
+  opkg update >/tmp/opkg.log 2>&1 && opkg install curl >>/tmp/opkg.log 2>&1 && break
   sleep 5
 done
+if ! command -v curl >/dev/null 2>&1; then
+  echo "opkg couldn't install curl:"; tail -15 /tmp/opkg.log
+  # CI sets REQUIRE_CURL=1 so these tests can't be skipped without anyone noticing.
+  [ "${REQUIRE_CURL:-0}" != 1 ] || fail "curl is required for the sync, update and installer tests"
+fi
 if command -v curl >/dev/null 2>&1; then
   site=/tmp/site; mkdir -p "$site/api/router" "$site/firmware/openwrt"
   printf '%s' '{"hotspot":"hs_e2e","name":"E2E","ssid":"Nøde Café","active":false,"limits":{"maxMbps":25,"dailyMb":900,"hours":[8,9,10],"maxTempC":42},"poll":300}' > "$site/api/router/config"

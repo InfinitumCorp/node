@@ -22,4 +22,4 @@ jobs:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v5
-      - run: docker run --rm -v "$PWD/firmware/openwrt:/fw" openwrt/rootfs:x86-64-23.05.6 sh /fw/test/e2e.sh
+      - run: docker run --rm -e REQUIRE_CURL=1 -v "$PWD/firmware/openwrt:/fw" openwrt/rootfs:x86-64-23.05.6 sh /fw/test/e2e.sh
