@@ -153,6 +153,13 @@ if command -v curl >/dev/null 2>&1; then
   want sqm.node_guest.download 25000
   want wireless.node_ap_radio0.ssid "Nøde Café"
   want wireless.node_ap_radio0.disabled 1
+  # 20 characters (the app allows 32) but 36 bytes, over Wi-Fi's 32; a newline would break the radio's config.
+  for bad in 'Кафе на углу улицы д' 'Nøde\nssid=evil'; do
+    printf '{"hotspot":"hs_e2e","name":"E2E","ssid":"%s","active":false,"limits":{"maxMbps":25,"dailyMb":900,"hours":[8,9,10]}}' "$bad" > "$site/api/router/config"
+    NOD_UPDATE=/nonexistent /usr/sbin/nod-sync
+    want wireless.node_ap_radio0.ssid "Nøde Café"
+  done
+  printf '%s' '{"hotspot":"hs_e2e","name":"E2E","ssid":"Nøde Café","active":false,"limits":{"maxMbps":25,"dailyMb":900,"hours":[8,9,10]}}' > "$site/api/router/config"
   grep -q '# e2e-updated' /usr/sbin/nod-limits || fail "nod-update didn't install the newer nod-limits"
   echo tampered >> "$site/firmware/openwrt/nod-sync.sh"
   cp /usr/sbin/nod-sync /tmp/sync.before
