@@ -234,4 +234,9 @@ gone wireless.node_mesh_radio0
 gone wireless.node_mesh_radio1
 gone wireless.node_ap_radio1
 
+echo "== probe (informational): bridge port isolation support in this image"
+grep -rn "isolate" /lib/netifd /usr/share/hostap /lib/wifi 2>/dev/null | head -20 || true
+grep -c "isolate" /sbin/netifd 2>/dev/null || true
+strings /sbin/netifd 2>/dev/null | grep -i isolat | head -5 || true
+
 echo "ALL OK"
