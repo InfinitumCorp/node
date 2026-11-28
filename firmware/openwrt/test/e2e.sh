@@ -167,6 +167,7 @@ CGI
   NOD_UPDATE=/nonexistent /usr/sbin/nod-sync
   want node.settings.active 0
   want wireless.node_ap_radio0.disabled 1
+  /usr/sbin/nod-status | grep -q "refused the key" || fail "status should explain a refused key"
   uci set node.settings.api=http://127.0.0.1:8099; uci set node.settings.active=1; uci commit node
   /usr/sbin/nod-limits
 
@@ -192,6 +193,7 @@ fi
 echo "== status"
 /usr/sbin/nod-status > /tmp/status.txt
 grep -q "paired:          yes" /tmp/status.txt || fail "status should say paired"
+grep -q "Last sync:" /tmp/status.txt || fail "status should say when the router last synced"
 ! grep -q nr_e2etestkey /tmp/status.txt || fail "status must not print the key"
 if command -v curl >/dev/null 2>&1; then grep -q "App reachable:     yes" /tmp/status.txt || fail "status should reach the stand-in app"; fi
 cat /tmp/status.txt
@@ -211,6 +213,7 @@ gone firewall.node_guest_nolan
 gone sqm.node_guest
 want wireless.default_radio0.ssid HomeNet
 [ ! -e /etc/config/node ] || fail "/etc/config/node should be removed"
+[ ! -e /tmp/node-synced ] || fail "/tmp/node-synced should be removed"
 ! grep -q nod- /etc/crontabs/root || fail "cron line should be removed"
 for b in nod-limits nod-sync nod-update nod-status; do [ ! -e "/usr/sbin/$b" ] || fail "/usr/sbin/$b should be removed"; done
 

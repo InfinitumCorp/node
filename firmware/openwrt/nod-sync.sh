@@ -41,6 +41,8 @@ set_node() { # set_node <option> <value>
 
 code="$(curl -sS --max-time 20 -H @"$hdr" -o "$out" -w '%{http_code}' "$api/api/router/config" 2>/dev/null || true)"
 cfg=""; [ "$code" = 200 ] && cfg="$(cat "$out")"
+# For nod-status: when the app last answered, and how.
+echo "$(date '+%Y-%m-%d %H:%M') ${code:-000}" > /tmp/node-synced
 if [ "$code" = 401 ]; then
   # The key was revoked: the router was unpaired or its hotspot removed in the app. Stop sharing
   # rather than carry on with settings nobody can change any more.
