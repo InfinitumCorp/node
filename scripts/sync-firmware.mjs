@@ -10,7 +10,8 @@ const out = new URL("../web/firmware/openwrt/", import.meta.url);
 
 export function expected() {
   const files = {};
-  for (const name of readdirSync(src).filter((n) => n.endsWith(".sh")).sort()) files[name] = readFileSync(new URL(name, src));
+  // Scripts, plus the release public key once there is one (node-release.pub; see sign-firmware.mjs).
+  for (const name of readdirSync(src).filter((n) => n.endsWith(".sh") || n === "node-release.pub").sort()) files[name] = readFileSync(new URL(name, src));
   const sums = Object.entries(files).map(([n, b]) => `${createHash("sha256").update(b).digest("hex")}  ${n}\n`).join("");
   return { ...files, SHA256SUMS: Buffer.from(sums) };
 }

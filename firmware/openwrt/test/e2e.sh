@@ -28,6 +28,7 @@ cp /etc/config/wireless /tmp/wireless.orig
 for bad in "MAX_MBPS=fast" "MAX_MBPS=0" "DAILY_MB=-5" "HOURS=8 25" "SSID=this-network-name-is-far-too-long-for-wifi" "NODE_KEY=abc" "NODE_KEY=nr_a;rm" "NODE_API=http://example.com" "NODE_API=http://127.0.0.1.evil.example"; do
   env "$bad" ROLE=home sh ./nod-setup.sh 2>/dev/null && fail "setup accepted $bad"
 done
+SSID="$(printf 'Nøde\tguest')" ROLE=home sh ./nod-setup.sh 2>/dev/null && fail "setup accepted a network name with a tab in it"
 cmp -s /etc/config/wireless /tmp/wireless.orig || fail "a refused setup changed the Wi-Fi config"
 [ ! -s /etc/config/node ] || fail "a refused setup wrote /etc/config/node"
 
@@ -42,6 +43,7 @@ want node.settings.max_mbps 12
 want wireless.node_ap_radio0.ssid "Nøde"
 want wireless.node_ap_radio0.network guest
 want wireless.node_ap_radio0.isolate 1
+want wireless.node_ap_radio0.bridge_isolate 1
 want wireless.node_ap_radio0.disabled 1
 want wireless.default_radio0.ssid HomeNet
 want network.guest.ipaddr 10.77.0.1
@@ -115,7 +117,18 @@ want node.settings.active 1
 [ "$(sed -n 1p /tmp/node-state)" = sharing ] || fail "state after sync: $(sed -n 1p /tmp/node-state)"
 
 echo "== sync and update against a stand-in Nøde site (uhttpd)"
-if command -v curl >/dev/null 2>&1 || { opkg update >/dev/null 2>&1 && opkg install curl >/dev/null 2>&1; }; then
+# The package mirror is sometimes slow from CI, so try a few times before skipping.
+for try in 1 2 3; do
+  command -v curl >/dev/null 2>&1 && break
+  opkg update >/tmp/opkg.log 2>&1 && opkg install curl >>/tmp/opkg.log 2>&1 && break
+  sleep 5
+done
+if ! command -v curl >/dev/null 2>&1; then
+  echo "opkg couldn't install curl:"; tail -15 /tmp/opkg.log
+  # CI sets REQUIRE_CURL=1 so these tests can't be skipped without anyone noticing.
+  [ "${REQUIRE_CURL:-0}" != 1 ] || fail "curl is required for the sync, update and installer tests"
+fi
+if command -v curl >/dev/null 2>&1; then
   site=/tmp/site; mkdir -p "$site/api/router" "$site/firmware/openwrt"
   printf '%s' '{"hotspot":"hs_e2e","name":"E2E","ssid":"Nøde Café","active":false,"limits":{"maxMbps":25,"dailyMb":900,"hours":[8,9,10],"maxTempC":42},"poll":300}' > "$site/api/router/config"
   # The site serves new scripts: a nod-limits that marks itself, and the rest as they are.
@@ -128,10 +141,12 @@ if command -v curl >/dev/null 2>&1 || { opkg update >/dev/null 2>&1 && opkg inst
   rm -f /tmp/node-updated
   uci -q delete sqm.node_guest.eqdisc_opts; uci -q delete sqm.node_guest.iqdisc_opts; uci commit sqm   # a router set up before fair sharing
   uci -q delete firewall.node_guest_nolan.proto; uci commit firewall                                     # and before the all-protocols fix
+  uci -q delete wireless.node_ap_radio0.bridge_isolate; uci commit wireless                              # and before radios were kept apart
   uci set firewall.node_guest_dns.proto=udp; uci commit firewall                                         # and before DNS over TCP
   uci del_list firewall.node_guest_nolan.dest_ip=100.64.0.0/10; uci del_list firewall.node_guest_nolan.dest_ip=169.254.0.0/16; uci commit firewall
   /usr/sbin/nod-sync
   want firewall.node_guest_nolan.proto all
+  want wireless.node_ap_radio0.bridge_isolate 1
   want firewall.node_guest_dns.proto "tcp udp"
   want firewall.node_guest_nolan.dest_ip "192.168.0.0/16 172.16.0.0/12 10.0.0.0/8 100.64.0.0/10 169.254.0.0/16"
   /usr/sbin/nod-sync; want firewall.node_guest_nolan.dest_ip "192.168.0.0/16 172.16.0.0/12 10.0.0.0/8 100.64.0.0/10 169.254.0.0/16"   # no duplicates
@@ -144,12 +159,62 @@ if command -v curl >/dev/null 2>&1 || { opkg update >/dev/null 2>&1 && opkg inst
   want sqm.node_guest.download 25000
   want wireless.node_ap_radio0.ssid "Nøde Café"
   want wireless.node_ap_radio0.disabled 1
+  # 20 characters (the app allows 32) but 36 bytes, over Wi-Fi's 32; a newline would break the radio's config.
+  for bad in 'Кафе на углу улицы д' 'Nøde\nssid=evil'; do
+    printf '{"hotspot":"hs_e2e","name":"E2E","ssid":"%s","active":false,"limits":{"maxMbps":25,"dailyMb":900,"hours":[8,9,10]}}' "$bad" > "$site/api/router/config"
+    NOD_UPDATE=/nonexistent /usr/sbin/nod-sync
+    want wireless.node_ap_radio0.ssid "Nøde Café"
+  done
+  printf '%s' '{"hotspot":"hs_e2e","name":"E2E","ssid":"Nøde Café","active":false,"limits":{"maxMbps":25,"dailyMb":900,"hours":[8,9,10]}}' > "$site/api/router/config"
   grep -q '# e2e-updated' /usr/sbin/nod-limits || fail "nod-update didn't install the newer nod-limits"
   echo tampered >> "$site/firmware/openwrt/nod-sync.sh"
   cp /usr/sbin/nod-sync /tmp/sync.before
   rm -f /tmp/node-updated; /usr/sbin/nod-update
   cmp -s /usr/sbin/nod-sync /tmp/sync.before || fail "a tampered nod-sync was installed"
   uci set node.settings.active=1; uci set node.settings.hours=''; uci commit node
+
+  echo "== signed updates (usign)"
+  command -v usign >/dev/null 2>&1 || fail "no usign in the image (OpenWrt uses it for its own packages)"
+  # scripts/sign-firmware.mjs writes usign's format; CI drops a throwaway-key signature in test/.signed.
+  if [ -d /fw/test/.signed ]; then
+    usign -V -q -p /fw/test/.signed/test.pub -m /fw/test/.signed/SHA256SUMS -x /fw/test/.signed/SHA256SUMS.sig \
+      || fail "usign rejects a signature made by scripts/sign-firmware.mjs"
+    { cat /fw/test/.signed/SHA256SUMS; echo changed; } > /tmp/sums.changed
+    ! usign -V -q -p /fw/test/.signed/test.pub -m /tmp/sums.changed -x /fw/test/.signed/SHA256SUMS.sig \
+      || fail "usign accepted that signature for a changed file"
+  elif [ "${REQUIRE_CURL:-0}" = 1 ]; then
+    fail "CI should have written test/.signed (node scripts/sign-firmware.mjs --selftest)"
+  fi
+  s="$site/firmware/openwrt"
+  usign -G -s /tmp/rel.sec -p /tmp/rel.pub -c "e2e release key"
+  usign -G -s /tmp/other.sec -p /tmp/other.pub -c "someone else's key"
+  publish() { # publish <marker>: a nod-status that marks itself, with fresh SHA256SUMS
+    cp ./nod-sync.sh "$s/nod-sync.sh"; { cat ./nod-status.sh; echo "# $1"; } > "$s/nod-status.sh"
+    cp /tmp/rel.pub "$s/node-release.pub"
+    (cd "$s" && sha256sum nod-limits.sh nod-sync.sh nod-update.sh nod-status.sh node-release.pub > SHA256SUMS)
+    rm -f "$s/SHA256SUMS.sig"
+  }
+  rm -rf /etc/node
+  publish e2e-signed-1; usign -S -m "$s/SHA256SUMS" -s /tmp/rel.sec -x "$s/SHA256SUMS.sig"
+  /usr/sbin/nod-update
+  cmp -s /etc/node/release.pub /tmp/rel.pub || fail "the release key offered by the site wasn't pinned"
+  grep -q '# e2e-signed-1' /usr/sbin/nod-status || fail "a signed release wasn't installed"
+  publish e2e-signed-2
+  /usr/sbin/nod-update
+  ! grep -q '# e2e-signed-2' /usr/sbin/nod-status || fail "an unsigned release was installed after the key was pinned"
+  usign -S -m "$s/SHA256SUMS" -s /tmp/other.sec -x "$s/SHA256SUMS.sig"
+  /usr/sbin/nod-update
+  ! grep -q '# e2e-signed-2' /usr/sbin/nod-status || fail "a release signed by another key was installed"
+  cp /tmp/other.pub "$s/node-release.pub"; (cd "$s" && sha256sum nod-limits.sh nod-sync.sh nod-update.sh nod-status.sh node-release.pub > SHA256SUMS)
+  usign -S -m "$s/SHA256SUMS" -s /tmp/other.sec -x "$s/SHA256SUMS.sig"
+  /usr/sbin/nod-update
+  cmp -s /etc/node/release.pub /tmp/rel.pub || fail "the site replaced the pinned release key"
+  ! grep -q '# e2e-signed-2' /usr/sbin/nod-status || fail "a release signed by a swapped-in key was installed"
+  publish e2e-signed-3; usign -S -m "$s/SHA256SUMS" -s /tmp/rel.sec -x "$s/SHA256SUMS.sig"
+  /usr/sbin/nod-update
+  grep -q '# e2e-signed-3' /usr/sbin/nod-status || fail "a correctly signed release wasn't installed"
+  rm -rf /etc/node "$s/node-release.pub" "$s/SHA256SUMS.sig"
+  (cd "$s" && sha256sum nod-limits.sh nod-sync.sh nod-update.sh nod-status.sh > SHA256SUMS)
 
   echo "== a revoked key stops sharing"
   revoked=/tmp/revoked; mkdir -p "$revoked/api/router"
@@ -164,6 +229,7 @@ CGI
   NOD_UPDATE=/nonexistent /usr/sbin/nod-sync
   want node.settings.active 0
   want wireless.node_ap_radio0.disabled 1
+  /usr/sbin/nod-status | grep -q "refused the key" || fail "status should explain a refused key"
   uci set node.settings.api=http://127.0.0.1:8099; uci set node.settings.active=1; uci commit node
   /usr/sbin/nod-limits
 
@@ -189,6 +255,7 @@ fi
 echo "== status"
 /usr/sbin/nod-status > /tmp/status.txt
 grep -q "paired:          yes" /tmp/status.txt || fail "status should say paired"
+if command -v curl >/dev/null 2>&1; then grep -q "Last sync:" /tmp/status.txt || fail "status should say when the router last synced"; fi
 ! grep -q nr_e2etestkey /tmp/status.txt || fail "status must not print the key"
 if command -v curl >/dev/null 2>&1; then grep -q "App reachable:     yes" /tmp/status.txt || fail "status should reach the stand-in app"; fi
 cat /tmp/status.txt
@@ -208,6 +275,7 @@ gone firewall.node_guest_nolan
 gone sqm.node_guest
 want wireless.default_radio0.ssid HomeNet
 [ ! -e /etc/config/node ] || fail "/etc/config/node should be removed"
+[ ! -e /tmp/node-synced ] || fail "/tmp/node-synced should be removed"
 ! grep -q nod- /etc/crontabs/root || fail "cron line should be removed"
 for b in nod-limits nod-sync nod-update nod-status; do [ ! -e "/usr/sbin/$b" ] || fail "/usr/sbin/$b should be removed"; done
 

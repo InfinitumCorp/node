@@ -19,6 +19,15 @@ echo "  data per day:    $(get daily_mb) MB"
 au="$(get autoupdate)"
 echo "  auto-update:     $(yes_no "${au:-1}")"
 
+if [ -f /tmp/node-synced ]; then
+  read -r d t c < /tmp/node-synced
+  case "$c" in
+    200) echo "Last sync:         $d $t, the app answered" ;;
+    401) echo "Last sync:         $d $t, the app refused the key (unpaired or hotspot removed; pair again)" ;;
+    000) echo "Last sync:         $d $t, couldn't reach the app" ;;
+    *)   echo "Last sync:         $d $t, the app answered HTTP $c" ;;
+  esac
+fi
 if [ -f /tmp/node-state ]; then
   echo "Last check"
   echo "  state:           $(sed -n 1p /tmp/node-state)"

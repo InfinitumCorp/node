@@ -74,3 +74,37 @@ test("the mirror's own health check answers even when the upstream is down", asy
     mirror.close();
   }
 });
+
+test("only plain paths are passed upstream, so the upstream host can't be changed", async () => {
+  const { connect } = await import("node:net");
+  const mirror = createServer(createHandler("http://127.0.0.1:9"));
+  await new Promise((r) => mirror.listen(0, r));
+  const raw = (target) => new Promise((resolve, reject) => {
+    const s = connect(mirror.address().port, "127.0.0.1", () => s.end(`GET ${target} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`));
+    let data = "";
+    s.on("data", (d) => { data += d; });
+    s.on("end", () => resolve(data.split(" ")[1]));
+    s.on("error", reject);
+  });
+  try {
+    for (const t of ["@evil.example/", "//evil.example/x", "http://evil.example/x"]) assert.equal(await raw(t), "400", t);
+    assert.equal(await raw("/__mirror/health"), "200");
+  } finally {
+    mirror.close();
+  }
+});
+
+test("a slow upstream gets a 504 instead of holding the request", async () => {
+  const upstream = createServer(() => { /* never answers */ });
+  await new Promise((r) => upstream.listen(0, r));
+  const mirror = createServer(createHandler(`http://127.0.0.1:${upstream.address().port}`, "", 200));
+  await new Promise((r) => mirror.listen(0, r));
+  try {
+    const r = await fetch(`http://127.0.0.1:${mirror.address().port}/api/config`);
+    assert.equal(r.status, 504);
+  } finally {
+    mirror.close();
+    upstream.closeAllConnections?.();
+    upstream.close();
+  }
+});

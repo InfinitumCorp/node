@@ -39,6 +39,7 @@ is_uint "$DAILY_MB" || { echo "DAILY_MB must be a whole number of MB" >&2; exit 
 for h in $HOURS; do is_uint "$h" && [ "$h" -le 23 ] || { echo "HOURS must be hours from 0 to 23, separated by spaces" >&2; exit 1; }; done
 n="$(printf '%s' "$SSID" | wc -c)"
 [ "$n" -ge 1 ] && [ "$n" -le 32 ] || { echo "SSID must be 1 to 32 bytes" >&2; exit 1; }
+[ "$(printf '%s' "$SSID" | tr -d '[:cntrl:]' | wc -c)" = "$n" ] || { echo "SSID can't contain control characters" >&2; exit 1; }
 case "${NODE_KEY:-}" in ''|nr_*) ;; *) echo "NODE_KEY must be the key from the app, starting with nr_" >&2; exit 1 ;; esac
 case "${NODE_KEY:-}" in *[!A-Za-z0-9_-]*) echo "NODE_KEY has characters a Nøde key never has; copy it again from the app" >&2; exit 1 ;; esac
 case "${NODE_API:-https://}" in https://*|http://127.0.0.1:*|http://127.0.0.1/*) ;; *) echo "NODE_API must start with https://" >&2; exit 1 ;; esac
@@ -99,7 +100,8 @@ for radio in $(uci show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-device$/
   uci set "wireless.node_ap_$radio.network=guest"
   uci set "wireless.node_ap_$radio.ssid=$SSID"
   uci set "wireless.node_ap_$radio.encryption=owe"      # Enhanced Open: encrypted without a password
-  uci set "wireless.node_ap_$radio.isolate=1"
+  uci set "wireless.node_ap_$radio.isolate=1"          # guests on this radio can't reach each other
+  uci set "wireless.node_ap_$radio.bridge_isolate=1"   # nor guests on the router's other radios
   uci set "wireless.node_ap_$radio.disabled=1"           # nod-limits.sh enables it when sharing is on
   # mesh link
   [ "$MESH" = 1 ] || continue
@@ -177,6 +179,10 @@ cp "$(dirname "$0")/nod-sync.sh" /usr/sbin/nod-sync && chmod 755 /usr/sbin/nod-s
 for extra in nod-update nod-status; do
   [ ! -f "$(dirname "$0")/$extra.sh" ] || { cp "$(dirname "$0")/$extra.sh" "/usr/sbin/$extra" && chmod 755 "/usr/sbin/$extra"; }
 done
+# The Nøde release key, when it ships with the scripts: from then on nod-update installs only signed releases.
+if [ -f "$(dirname "$0")/node-release.pub" ] && [ ! -f /etc/node/release.pub ]; then
+  mkdir -p /etc/node && cp "$(dirname "$0")/node-release.pub" /etc/node/release.pub
+fi
 # nod-sync fetches the app's settings when the router is paired, then runs nod-limits either way.
 touch /etc/crontabs/root
 sed -i '/nod-limits\|nod-sync/d' /etc/crontabs/root

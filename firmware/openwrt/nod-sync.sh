@@ -41,6 +41,8 @@ set_node() { # set_node <option> <value>
 
 code="$(curl -sS --max-time 20 -H @"$hdr" -o "$out" -w '%{http_code}' "$api/api/router/config" 2>/dev/null || true)"
 cfg=""; [ "$code" = 200 ] && cfg="$(cat "$out")"
+# For nod-status: when the app last answered, and how.
+echo "$(date '+%Y-%m-%d %H:%M') ${code:-000}" > /tmp/node-synced
 if [ "$code" = 401 ]; then
   # The key was revoked: the router was unpaired or its hotspot removed in the app. Stop sharing
   # rather than carry on with settings nobody can change any more.
@@ -111,7 +113,23 @@ else
     logger -t node "sync: guests now share the speed cap fairly"
   fi
 
-  if [ -n "$ssid" ] && [ "${#ssid}" -le 32 ]; then
+  # Routers set up before guests on different radios were kept apart in the bridge.
+  changed_iso=0
+  for iface in $(uci show wireless | sed -n "s/^wireless\.\(node_ap_[^.=]*\)=wifi-iface$/\1/p"); do
+    if [ "$(uci -q get "wireless.$iface.bridge_isolate" || true)" != 1 ]; then uci set "wireless.$iface.bridge_isolate=1"; changed_iso=1; fi
+  done
+  if [ "$changed_iso" = 1 ]; then uci commit wireless; wifi reload; logger -t node "sync: guests on different radios are now kept apart"; fi
+
+  # Wi-Fi allows 32 bytes (not characters: "Кафе" is 8 bytes), and a control character would break
+  # the radio's config. Such a name is refused and the router keeps its current one.
+  ssid_bytes="$(printf '%s' "$ssid" | wc -c)"
+  ssid_ok=1
+  [ "$ssid_bytes" -le 32 ] || ssid_ok=0
+  [ "$(printf '%s' "$ssid" | tr -d '[:cntrl:]' | wc -c)" = "$ssid_bytes" ] || ssid_ok=0
+  if [ -n "$ssid" ] && [ "$ssid_ok" = 0 ]; then
+    logger -t node "sync: guest network name refused (over 32 bytes or has control characters); keeping the current one"
+  fi
+  if [ -n "$ssid" ] && [ "$ssid_ok" = 1 ]; then
     changed_ssid=0
     for iface in $(uci show wireless | sed -n "s/^wireless\.\(node_ap_[^.=]*\)=wifi-iface$/\1/p"); do
       if [ "$(uci -q get "wireless.$iface.ssid" || true)" != "$ssid" ]; then uci set "wireless.$iface.ssid=$ssid"; changed_ssid=1; fi

@@ -6,3 +6,6 @@ node_modules/
 .env.*
 dist-node/
 .wrangler/
+firmware/openwrt/test/.signed/
+# Release signing keys never go in git (see scripts/sign-firmware.mjs).
+*.pem

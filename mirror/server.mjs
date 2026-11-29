@@ -67,8 +67,17 @@ async function readBody(req) {
   return chunks.length ? Buffer.concat(chunks) : undefined;
 }
 
-export function createHandler(upstream = UPSTREAM, secret = process.env.MIRROR_SECRET || "") {
+/** How long the mirror waits for Nøde before answering 504. */
+export const UPSTREAM_TIMEOUT_MS = 30_000;
+
+export function createHandler(upstream = UPSTREAM, secret = process.env.MIRROR_SECRET || "", timeoutMs = UPSTREAM_TIMEOUT_MS) {
   return async (req, res) => {
+    // Only a plain path may follow the upstream origin. Anything else ("@host", "http://host/...")
+    // could turn the upstream URL into a different host.
+    if (!req.url || !req.url.startsWith("/") || req.url.startsWith("//")) {
+      res.writeHead(400, { "content-type": "application/json", "cache-control": "no-store" });
+      return res.end(JSON.stringify({ error: "Bad request." }));
+    }
     if (req.url === "/__mirror/health") {
       res.writeHead(200, { "content-type": "text/plain", "cache-control": "no-store" });
       return res.end("ok");
@@ -83,8 +92,12 @@ export function createHandler(upstream = UPSTREAM, secret = process.env.MIRROR_S
     }
     let up;
     try {
-      up = await fetch(upstream + req.url, { method: req.method, headers: upstreamHeaders(req.headers, clientTag(clientAddress(req.headers, req.socket?.remoteAddress), secret)), body, redirect: "manual" });
-    } catch {
+      up = await fetch(upstream + req.url, { method: req.method, headers: upstreamHeaders(req.headers, clientTag(clientAddress(req.headers, req.socket?.remoteAddress), secret)), body, redirect: "manual", signal: AbortSignal.timeout(timeoutMs) });
+    } catch (e) {
+      if (e?.name === "TimeoutError") {
+        res.writeHead(504, { "content-type": "application/json", "cache-control": "no-store" });
+        return res.end(JSON.stringify({ error: "Nøde took too long to answer. Try again shortly." }));
+      }
       res.writeHead(502, { "content-type": "application/json", "cache-control": "no-store" });
       return res.end(JSON.stringify({ error: "Nøde can't be reached from the mirror right now. Try again shortly." }));
     }
