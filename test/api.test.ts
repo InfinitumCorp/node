@@ -492,3 +492,15 @@ test("one account can run up to 20 hotspots", async () => {
   assert.equal(r.json.error, "An account can have up to 20 hotspots.");
   a.close();
 });
+
+test("a flood of invented sessions can't grow the problem-report table past the daily cap", async () => {
+  const sql = nodeSqlite();
+  const store = openStore(sql);
+  await store.ensureAccount("cid_f", undefined, T0);
+  const h = await store.addHotspot("cid_f", { name: "Cafe", kind: "business", ssid: "Nøde", lat: 1, lng: 1 }, T0);
+  for (let i = 0; i < 200; i++) await store.addProblem(h.id, `fake_${i}`, "slow", T0);
+  const seen = await sql.get<{ n: number }>("SELECT COUNT(*) AS n FROM problem_seen WHERE hotspot = ?", h.id);
+  const count = await sql.get<{ n: number }>("SELECT n FROM problem_reports WHERE hotspot = ? AND reason = 'slow'", h.id);
+  assert.equal(Number(count?.n), 25);
+  assert.equal(Number(seen?.n), 25, "tokens stop being kept once the cap is reached");
+});

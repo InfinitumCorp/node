@@ -383,10 +383,11 @@ export function openStore(sql: Sql) {
       await sql.run("DELETE FROM problem_seen WHERE day < ?", day);
       const token = await sha256(`problem:${hotspot}:${day}:${session}`);
       if (await sql.get("SELECT 1 AS x FROM problem_seen WHERE hotspot = ? AND day = ? AND token = ?", hotspot, day, token)) return true;
-      await sql.run("INSERT OR IGNORE INTO problem_seen (hotspot, day, token) VALUES (?, ?, ?)", hotspot, day, token);
-      // A flood of invented sessions still counts at most PROBLEM_DAILY_CAP per reason per day.
+      // A flood of invented sessions still counts at most PROBLEM_DAILY_CAP per reason per day. The cap is checked
+      // before the token is kept, so a flood can't grow problem_seen past about PROBLEMS.length × cap rows a day.
       const n = await sql.get<{ n: number }>("SELECT n FROM problem_reports WHERE hotspot = ? AND day = ? AND reason = ?", hotspot, day, reason);
       if (n && Number(n.n) >= PROBLEM_DAILY_CAP) return true;
+      await sql.run("INSERT OR IGNORE INTO problem_seen (hotspot, day, token) VALUES (?, ?, ?)", hotspot, day, token);
       await sql.run("INSERT INTO problem_reports (hotspot, day, reason, n) VALUES (?, ?, ?, 1) ON CONFLICT (hotspot, day, reason) DO UPDATE SET n = n + 1", hotspot, day, reason);
       await sql.run("DELETE FROM problem_reports WHERE day < ?", day - 35 * 86_400_000);
       return true;
