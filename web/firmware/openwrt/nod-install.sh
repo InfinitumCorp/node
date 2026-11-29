@@ -34,6 +34,15 @@ for f in nod-setup.sh nod-limits.sh nod-sync.sh nod-update.sh nod-status.sh; do
     exit 1
   fi
 done
+# The Nøde release key, if the site publishes one (nod-setup pins it so later updates must be signed).
+key_sum="$(tr -d '\r' < "$dir/SHA256SUMS" | sed -n "s/^\([0-9a-f]\{64\}\) [ *]node-release.pub\$/\1/p")"
+if [ -n "$key_sum" ]; then
+  fetch "$base/node-release.pub" "$dir/node-release.pub"
+  if [ "$(sha256sum "$dir/node-release.pub" | cut -d' ' -f1)" != "$key_sum" ]; then
+    echo "node-release.pub didn't download correctly (checksum mismatch). Nothing was changed." >&2
+    exit 1
+  fi
+fi
 
 if ! command -v curl >/dev/null 2>&1; then
   echo "Installing curl (nod-sync uses it to talk to the app)"

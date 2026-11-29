@@ -179,6 +179,10 @@ cp "$(dirname "$0")/nod-sync.sh" /usr/sbin/nod-sync && chmod 755 /usr/sbin/nod-s
 for extra in nod-update nod-status; do
   [ ! -f "$(dirname "$0")/$extra.sh" ] || { cp "$(dirname "$0")/$extra.sh" "/usr/sbin/$extra" && chmod 755 "/usr/sbin/$extra"; }
 done
+# The Nøde release key, when it ships with the scripts: from then on nod-update installs only signed releases.
+if [ -f "$(dirname "$0")/node-release.pub" ] && [ ! -f /etc/node/release.pub ]; then
+  mkdir -p /etc/node && cp "$(dirname "$0")/node-release.pub" /etc/node/release.pub
+fi
 # nod-sync fetches the app's settings when the router is paired, then runs nod-limits either way.
 touch /etc/crontabs/root
 sed -i '/nod-limits\|nod-sync/d' /etc/crontabs/root

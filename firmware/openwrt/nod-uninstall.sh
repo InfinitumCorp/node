@@ -22,6 +22,7 @@ if [ -f /etc/crontabs/root ]; then
   /etc/init.d/cron restart >/dev/null 2>&1 || true
 fi
 rm -f /usr/sbin/nod-limits /usr/sbin/nod-sync /usr/sbin/nod-update /usr/sbin/nod-status /etc/config/node /tmp/node-state /tmp/node-usage /tmp/node-synced /tmp/node-updated
+rm -rf /etc/node
 
 wifi reload >/dev/null 2>&1 || true
 /etc/init.d/network reload >/dev/null 2>&1 || true

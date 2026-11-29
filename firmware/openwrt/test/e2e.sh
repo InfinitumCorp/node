@@ -173,6 +173,49 @@ if command -v curl >/dev/null 2>&1; then
   cmp -s /usr/sbin/nod-sync /tmp/sync.before || fail "a tampered nod-sync was installed"
   uci set node.settings.active=1; uci set node.settings.hours=''; uci commit node
 
+  echo "== signed updates (usign)"
+  command -v usign >/dev/null 2>&1 || fail "no usign in the image (OpenWrt uses it for its own packages)"
+  # scripts/sign-firmware.mjs writes usign's format; CI drops a throwaway-key signature in test/.signed.
+  if [ -d /fw/test/.signed ]; then
+    usign -V -q -p /fw/test/.signed/test.pub -m /fw/test/.signed/SHA256SUMS -x /fw/test/.signed/SHA256SUMS.sig \
+      || fail "usign rejects a signature made by scripts/sign-firmware.mjs"
+    { cat /fw/test/.signed/SHA256SUMS; echo changed; } > /tmp/sums.changed
+    ! usign -V -q -p /fw/test/.signed/test.pub -m /tmp/sums.changed -x /fw/test/.signed/SHA256SUMS.sig \
+      || fail "usign accepted that signature for a changed file"
+  elif [ "${REQUIRE_CURL:-0}" = 1 ]; then
+    fail "CI should have written test/.signed (node scripts/sign-firmware.mjs --selftest)"
+  fi
+  s="$site/firmware/openwrt"
+  usign -G -s /tmp/rel.sec -p /tmp/rel.pub -c "e2e release key"
+  usign -G -s /tmp/other.sec -p /tmp/other.pub -c "someone else's key"
+  publish() { # publish <marker>: a nod-status that marks itself, with fresh SHA256SUMS
+    cp ./nod-sync.sh "$s/nod-sync.sh"; { cat ./nod-status.sh; echo "# $1"; } > "$s/nod-status.sh"
+    cp /tmp/rel.pub "$s/node-release.pub"
+    (cd "$s" && sha256sum nod-limits.sh nod-sync.sh nod-update.sh nod-status.sh node-release.pub > SHA256SUMS)
+    rm -f "$s/SHA256SUMS.sig"
+  }
+  rm -rf /etc/node
+  publish e2e-signed-1; usign -S -m "$s/SHA256SUMS" -s /tmp/rel.sec -x "$s/SHA256SUMS.sig"
+  /usr/sbin/nod-update
+  cmp -s /etc/node/release.pub /tmp/rel.pub || fail "the release key offered by the site wasn't pinned"
+  grep -q '# e2e-signed-1' /usr/sbin/nod-status || fail "a signed release wasn't installed"
+  publish e2e-signed-2
+  /usr/sbin/nod-update
+  ! grep -q '# e2e-signed-2' /usr/sbin/nod-status || fail "an unsigned release was installed after the key was pinned"
+  usign -S -m "$s/SHA256SUMS" -s /tmp/other.sec -x "$s/SHA256SUMS.sig"
+  /usr/sbin/nod-update
+  ! grep -q '# e2e-signed-2' /usr/sbin/nod-status || fail "a release signed by another key was installed"
+  cp /tmp/other.pub "$s/node-release.pub"; (cd "$s" && sha256sum nod-limits.sh nod-sync.sh nod-update.sh nod-status.sh node-release.pub > SHA256SUMS)
+  usign -S -m "$s/SHA256SUMS" -s /tmp/other.sec -x "$s/SHA256SUMS.sig"
+  /usr/sbin/nod-update
+  cmp -s /etc/node/release.pub /tmp/rel.pub || fail "the site replaced the pinned release key"
+  ! grep -q '# e2e-signed-2' /usr/sbin/nod-status || fail "a release signed by a swapped-in key was installed"
+  publish e2e-signed-3; usign -S -m "$s/SHA256SUMS" -s /tmp/rel.sec -x "$s/SHA256SUMS.sig"
+  /usr/sbin/nod-update
+  grep -q '# e2e-signed-3' /usr/sbin/nod-status || fail "a correctly signed release wasn't installed"
+  rm -rf /etc/node "$s/node-release.pub" "$s/SHA256SUMS.sig"
+  (cd "$s" && sha256sum nod-limits.sh nod-sync.sh nod-update.sh nod-status.sh > SHA256SUMS)
+
   echo "== a revoked key stops sharing"
   revoked=/tmp/revoked; mkdir -p "$revoked/api/router"
   # A CGI stand-in for the app answering 401, as it does once a router is unpaired or its hotspot deleted.
