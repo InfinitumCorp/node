@@ -47,6 +47,8 @@ export interface Router {
 }
 
 export const MAX_ROUTERS_PER_HOTSPOT = 10;
+/** Enough for a small chain of venues; stops one account filling the map. */
+export const MAX_HOTSPOTS_PER_OWNER = 20;
 /** Routers check in every 5 minutes; three missed check-ins and the hotspot leaves the public map. */
 export const ROUTER_LIVE_MS = 20 * 60_000;
 
@@ -167,10 +169,16 @@ export function openStore(sql: Sql) {
       const hotspots = await store.myHotspots(cid);
       const routers = [];
       for (const h of hotspots) routers.push(...await store.routers(h.id, cid));
+      // Guests' problem reports on these hotspots: only daily counts are kept, never who sent them.
+      const problemReports = [];
+      for (const h of hotspots) {
+        for (const r of await sql.all("SELECT day, reason, n FROM problem_reports WHERE hotspot = ? ORDER BY day, reason", h.id))
+          problemReports.push({ hotspot: h.id, day: new Date(Number(r.day)).toISOString().slice(0, 10), reason: String(r.reason), count: Number(r.n) });
+      }
       return {
         account: account ? { cid: String(account.cid), jurisdiction: String(account.jurisdiction), createdAt: Number(account.created_at) } : null,
         consentLedger: await store.ledger(cid),
-        hotspots, routers,
+        hotspots, routers, problemReports,
         note: "Anonymous measurements (network quality, venue visits) are never linked to an account, so there are none to include.",
       };
     },
@@ -178,6 +186,8 @@ export function openStore(sql: Sql) {
     // ---- hotspots ----
     async addHotspot(owner: string, h: { name: string; kind: HotspotKind; ssid: string; lat: number; lng: number; limits?: Partial<HostLimits> }, now = Date.now()): Promise<Hotspot> {
       await init();
+      const n = await sql.get<{ n: number }>("SELECT COUNT(*) AS n FROM hotspots WHERE owner = ?", owner);
+      if (Number(n?.n ?? 0) >= MAX_HOTSPOTS_PER_OWNER) throw new RangeError(`An account can have up to ${MAX_HOTSPOTS_PER_OWNER} hotspots.`);
       const hid = id("hs");
       const limits = { ...DEFAULT_LIMITS, ...h.limits, guestIsolation: true as const };
       // Stored to about 150 m only: a host's exact address is never kept.
@@ -373,10 +383,11 @@ export function openStore(sql: Sql) {
       await sql.run("DELETE FROM problem_seen WHERE day < ?", day);
       const token = await sha256(`problem:${hotspot}:${day}:${session}`);
       if (await sql.get("SELECT 1 AS x FROM problem_seen WHERE hotspot = ? AND day = ? AND token = ?", hotspot, day, token)) return true;
-      await sql.run("INSERT OR IGNORE INTO problem_seen (hotspot, day, token) VALUES (?, ?, ?)", hotspot, day, token);
-      // A flood of invented sessions still counts at most PROBLEM_DAILY_CAP per reason per day.
+      // A flood of invented sessions still counts at most PROBLEM_DAILY_CAP per reason per day. The cap is checked
+      // before the token is kept, so a flood can't grow problem_seen past about PROBLEMS.length × cap rows a day.
       const n = await sql.get<{ n: number }>("SELECT n FROM problem_reports WHERE hotspot = ? AND day = ? AND reason = ?", hotspot, day, reason);
       if (n && Number(n.n) >= PROBLEM_DAILY_CAP) return true;
+      await sql.run("INSERT OR IGNORE INTO problem_seen (hotspot, day, token) VALUES (?, ?, ?)", hotspot, day, token);
       await sql.run("INSERT INTO problem_reports (hotspot, day, reason, n) VALUES (?, ?, ?, 1) ON CONFLICT (hotspot, day, reason) DO UPDATE SET n = n + 1", hotspot, day, reason);
       await sql.run("DELETE FROM problem_reports WHERE day < ?", day - 35 * 86_400_000);
       return true;

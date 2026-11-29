@@ -359,10 +359,13 @@ export function createApp(opts: Options) {
         const b = await body(req);
         const kind = b.kind as HotspotKind;
         if (!HOTSPOT_KINDS.includes(kind)) throw new HttpError(400, `kind must be one of ${HOTSPOT_KINDS.join(", ")}.`);
-        const h = await store.addHotspot(p.cid, {
+        const fields = {
           name: text(b.name, 60, "name"), kind, ssid: ssidText(b.ssid ?? "Nøde"),
           lat: num(b.lat, -90, 90, "lat"), lng: num(b.lng, -180, 180, "lng"), limits: limitsPatch(b.limits),
-        }, now());
+        };
+        let h;
+        try { h = await store.addHotspot(p.cid, fields, now()); }
+        catch (e) { if (e instanceof RangeError) throw new HttpError(409, e.message); throw e; }
         return json(201, { hotspot: h });
       }
       const qm = /^\/api\/me\/hotspots\/(hs_[A-Za-z0-9_-]{6,20})\/quality$/.exec(path);

@@ -318,6 +318,10 @@ test("a person can download everything Nøde holds about them, without router ke
   assert.equal(r.json.hotspots[0].name, "Home");
   assert.equal(r.json.routers[0].name, "Attic");
   assert.equal(r.json.routers[0].days[0].usedMb, 42);
+  assert.deepEqual(r.json.problemReports, []);
+  for (const session of ["s1", "s2"]) await a.store.addProblem(h.id, session, "slow", Date.UTC(2026, 10, 28, 12));
+  const reports = (await a.call("GET", "/api/me/export", { as: "cid_x" })).json.problemReports;
+  assert.deepEqual(reports, [{ hotspot: h.id, day: "2026-11-28", reason: "slow", count: 2 }]);
   const text = JSON.stringify(r.json);
   assert.ok(!text.includes(key) && !text.includes("key_hash"), "no key and no key hash");
   a.close();
@@ -476,4 +480,27 @@ test("the Workers static headers carry the same CSP as the app", () => {
   const headers = readFileSync(new URL("../web/_headers", import.meta.url), "utf8");
   const line = headers.split(/\r?\n/).find((l) => l.trim().startsWith("Content-Security-Policy:"))!;
   assert.equal(line.split(": ").slice(1).join(": ").trim(), CSP);
+});
+
+test("one account can run up to 20 hotspots", async () => {
+  const a = await boot();
+  await a.call("PUT", "/api/me/consent", { as: "cid_many", body: { choices: { host_bandwidth: true } } });
+  const add = (i: number) => a.call("POST", "/api/me/hotspots", { as: "cid_many", body: { name: `Spot ${i}`, kind: "business", lat: 10, lng: 10 } });
+  for (let i = 0; i < 20; i++) assert.equal((await add(i)).status, 201);
+  const r = await add(20);
+  assert.equal(r.status, 409);
+  assert.equal(r.json.error, "An account can have up to 20 hotspots.");
+  a.close();
+});
+
+test("a flood of invented sessions can't grow the problem-report table past the daily cap", async () => {
+  const sql = nodeSqlite();
+  const store = openStore(sql);
+  await store.ensureAccount("cid_f", undefined, T0);
+  const h = await store.addHotspot("cid_f", { name: "Cafe", kind: "business", ssid: "Nøde", lat: 1, lng: 1 }, T0);
+  for (let i = 0; i < 200; i++) await store.addProblem(h.id, `fake_${i}`, "slow", T0);
+  const seen = await sql.get<{ n: number }>("SELECT COUNT(*) AS n FROM problem_seen WHERE hotspot = ?", h.id);
+  const count = await sql.get<{ n: number }>("SELECT n FROM problem_reports WHERE hotspot = ? AND reason = 'slow'", h.id);
+  assert.equal(Number(count?.n), 25);
+  assert.equal(Number(seen?.n), 25, "tokens stop being kept once the cap is reached");
 });

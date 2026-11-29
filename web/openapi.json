@@ -453,7 +453,7 @@
     },
     "/api/me/export": {
       "get": {
-        "summary": "Download everything Nøde holds about me (account, consent ledger, hotspots, routers) as JSON",
+        "summary": "Download everything Nøde holds about me (account, consent ledger, hotspots with notes, routers with daily use, and the daily problem-report counts on my hotspots) as JSON",
         "security": [
           {
             "cumulusId": []
@@ -666,6 +666,16 @@
           },
           "403": {
             "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An account can have up to 20 hotspots.",
             "content": {
               "application/json": {
                 "schema": {
