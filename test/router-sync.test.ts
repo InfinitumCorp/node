@@ -10,8 +10,8 @@ import { join } from "node:path";
 // (serves a chosen config body or status code, and records each call), logger (a file), wifi (no-op),
 // and the nod-limits helper (a stub; the real one has its own test in router-limits.test.ts).
 // The SQM edits are covered too: the script hard-codes /etc/config/sqm, so each run uses a copy of it
-// with that path pointed at a temp file (the shipped script is not changed). Not covered here: the
-// status POST body, which reads the fixed /tmp/node-state file that router-limits.test.ts also uses.
+// with that path pointed at a temp file (the shipped script is not changed). The status POST body is
+// covered the same way: /tmp/node-state is pointed at a temp file in each run.
 
 const script = new URL("../firmware/openwrt/nod-sync.sh", import.meta.url).pathname;
 const hasSh = (() => { try { execFileSync("sh", ["-c", "true"]); return true; } catch { return false; } })();
@@ -78,13 +78,16 @@ function runSync(opts: {
   config?: unknown;          // JSON served by the stubbed API; omit for no body
   code: string;              // HTTP status the stubbed API returns ("" = unreachable)
   sqmFile?: boolean;         // whether the router has an SQM config file (/etc/config/sqm)
+  state?: string;            // contents of nod-limits' /tmp/node-state; omit for no file
 }): Run {
   const root = mkdtempSync(join(tmpdir(), "nod-sync-test-"));
   const stubs = join(root, "stubs"); mkdirSync(stubs);
   const sqmPath = join(root, "sqm");
   if (opts.sqmFile) writeFileSync(sqmPath, "");
+  const statePath = join(root, "node-state");
+  if (opts.state !== undefined) writeFileSync(statePath, opts.state);
   const runnable = join(root, "nod-sync.sh");
-  writeFileSync(runnable, readFileSync(script, "utf8").replaceAll("/etc/config/sqm", sqmPath));
+  writeFileSync(runnable, readFileSync(script, "utf8").replaceAll("/etc/config/sqm", sqmPath).replaceAll("/tmp/node-state", statePath));
   const write = (name: string, body: string) => { writeFileSync(join(stubs, name), body); chmodSync(join(stubs, name), 0o755); };
   const helper = join(root, "jsonfilter.cjs");
   writeFileSync(helper, JSONFILTER_HELPER);
@@ -276,4 +279,35 @@ test("router sync: without an SQM config file the queue is not touched", { skip 
   assert.equal(r.uci["sqm.node_guest.download"], "10000");
   assert.equal(r.uci["sqm.node_guest.eqdisc_opts"], undefined);
   assert.doesNotMatch(r.log, /speed cap now/);
+});
+
+test("router sync: reports the state, hottest zone and guest MB to the app", { skip }, () => {
+  const r = runSync({ settings: paired, config: config(), code: "200", state: "sharing\n41\n120\n" });
+  const posts = r.curl.split("\n").filter((l) => l.includes("/api/router/status"));
+  assert.equal(posts.length, 1, "one status POST per run");
+  assert.match(posts[0], /-d \{"state":"sharing","tempC":41,"usedMb":120\}/);
+  assert.match(posts[0], /-H @\//, "the auth header is read from a file");
+  assert.ok(!r.curl.includes(KEY), "the key must not appear in curl's arguments");
+});
+
+test("router sync: a non-numeric temperature or usage is left out of the report", { skip }, () => {
+  const r = runSync({ settings: paired, config: config(), code: "200", state: "paused\nhot\n\n" });
+  const post = r.curl.split("\n").find((l) => l.includes("/api/router/status")) ?? "";
+  assert.match(post, /-d \{"state":"paused"\}/);
+});
+
+test("router sync: quotes in the reported state are stripped so the JSON stays valid", { skip }, () => {
+  const r = runSync({ settings: paired, config: config(), code: "200", state: 'bad"name\\x\n39\n7\n' });
+  const post = r.curl.split("\n").find((l) => l.includes("/api/router/status")) ?? "";
+  assert.match(post, /-d \{"state":"badnamex","tempC":39,"usedMb":7\}/);
+});
+
+test("router sync: no status is reported when the app refused the key", { skip }, () => {
+  const r = runSync({ settings: paired, config: config(), code: "401", state: "sharing\n41\n120\n" });
+  assert.doesNotMatch(r.curl, /\/api\/router\/status/);
+});
+
+test("router sync: no status is reported when nod-limits left no state file", { skip }, () => {
+  const r = runSync({ settings: paired, config: config(), code: "200" });
+  assert.doesNotMatch(r.curl, /\/api\/router\/status/);
 });
