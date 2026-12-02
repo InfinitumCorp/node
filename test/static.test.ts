@@ -18,6 +18,16 @@ test("every router script parses as POSIX sh", (t) => {
   }
 });
 
+test("\"Create a Cumulus ID\" reaches the bar's create flow (prompt=create), not plain sign-in", async () => {
+  const { readFileSync } = await import("node:fs");
+  const app = readFileSync(new URL("../web/app.js", import.meta.url), "utf8");
+  const bar = readFileSync(new URL("../web/cumulus-bar.js", import.meta.url), "utf8");
+  // The bar's public signIn() ignores its argument, so the create button must call create().
+  assert.match(app, /data-action="create"\]'\)\.addEventListener\("click", \(\) => window\.CumulusID\?\.create\(\)\)/);
+  assert.match(bar, /create: \(\) => signIn\(\{ create: true \}\)/);
+  assert.match(bar, /if \(opts && opts\.create\) u\.searchParams\.set\("prompt", "create"\)|prompt: "create"/);
+});
+
 test("the OpenAPI document lists every route the API documents", async () => {
   const { readFileSync } = await import("node:fs");
   const spec = JSON.parse(readFileSync(new URL("../web/openapi.json", import.meta.url), "utf8"));

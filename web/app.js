@@ -47,7 +47,8 @@ function sessionId() {
 function signInCard() {
   const node = $("#signin").content.cloneNode(true);
   node.querySelector('[data-action="signin"]').addEventListener("click", () => window.CumulusID?.signIn());
-  node.querySelector('[data-action="create"]').addEventListener("click", () => window.CumulusID?.signIn({ create: true }));
+  // CumulusID.signIn() takes no options; create() is the bar's entry point that sends prompt=create.
+  node.querySelector('[data-action="create"]').addEventListener("click", () => window.CumulusID?.create());
   return node;
 }
 
