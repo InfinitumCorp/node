@@ -9,8 +9,9 @@ import { join } from "node:path";
 // and network commands it calls: uci (settings in a file), jsonfilter (a small Node JSON reader), curl
 // (serves a chosen config body or status code, and records each call), logger (a file), wifi (no-op),
 // and the nod-limits helper (a stub; the real one has its own test in router-limits.test.ts).
-// Not covered here: the SQM edits (they need /etc/config/sqm) and the status POST body, which reads
-// the fixed /tmp/node-state file that router-limits.test.ts also uses.
+// The SQM edits are covered too: the script hard-codes /etc/config/sqm, so each run uses a copy of it
+// with that path pointed at a temp file (the shipped script is not changed). Not covered here: the
+// status POST body, which reads the fixed /tmp/node-state file that router-limits.test.ts also uses.
 
 const script = new URL("../firmware/openwrt/nod-sync.sh", import.meta.url).pathname;
 const hasSh = (() => { try { execFileSync("sh", ["-c", "true"]); return true; } catch { return false; } })();
@@ -76,9 +77,14 @@ function runSync(opts: {
   settings: Record<string, string>;
   config?: unknown;          // JSON served by the stubbed API; omit for no body
   code: string;              // HTTP status the stubbed API returns ("" = unreachable)
+  sqmFile?: boolean;         // whether the router has an SQM config file (/etc/config/sqm)
 }): Run {
   const root = mkdtempSync(join(tmpdir(), "nod-sync-test-"));
   const stubs = join(root, "stubs"); mkdirSync(stubs);
+  const sqmPath = join(root, "sqm");
+  if (opts.sqmFile) writeFileSync(sqmPath, "");
+  const runnable = join(root, "nod-sync.sh");
+  writeFileSync(runnable, readFileSync(script, "utf8").replaceAll("/etc/config/sqm", sqmPath));
   const write = (name: string, body: string) => { writeFileSync(join(stubs, name), body); chmodSync(join(stubs, name), 0o755); };
   const helper = join(root, "jsonfilter.cjs");
   writeFileSync(helper, JSONFILTER_HELPER);
@@ -97,7 +103,7 @@ function runSync(opts: {
     ...Object.entries(opts.settings).map(([k, v]) => `${k}=${v}`),
   ].join("\n") + "\n");
   try {
-    execFileSync("sh", [script], {
+    execFileSync("sh", [runnable], {
       env: {
         ...process.env,
         PATH: `${stubs}:${process.env.PATH}`,
@@ -218,4 +224,56 @@ test("router sync: old routers get the guest DNS and private-network fixes on th
   assert.equal(r.uci["firewall.node_guest_dns.proto"], "tcp udp");
   assert.match(r.log, /kept off private networks for every protocol/);
   assert.match(r.log, /DNS now works over TCP too/);
+});
+
+test("router sync: a new speed cap is written to the guest SQM queue, which gets fair sharing", { skip }, () => {
+  const r = runSync({
+    settings: { ...paired, "sqm.node_guest": "queue" },
+    config: config(),
+    code: "200",
+    sqmFile: true,
+  });
+  assert.equal(r.uci["sqm.node_guest.download"], "20000", "download cap in kbit/s");
+  assert.equal(r.uci["sqm.node_guest.upload"], "20000", "upload cap in kbit/s");
+  assert.equal(r.uci["sqm.node_guest.qdisc_advanced"], "1");
+  assert.equal(r.uci["sqm.node_guest.qdisc_really_really_advanced"], "1");
+  assert.equal(r.uci["sqm.node_guest.eqdisc_opts"], "dual-dsthost");
+  assert.equal(r.uci["sqm.node_guest.iqdisc_opts"], "dual-srchost");
+  assert.match(r.log, /guest speed cap now 20 Mbit\/s/);
+  assert.match(r.log, /guests now share the speed cap fairly/);
+});
+
+test("router sync: an unchanged cap is not rewritten in the SQM queue", { skip }, () => {
+  const r = runSync({
+    settings: { ...paired, "node.settings.max_mbps": "20", "sqm.node_guest": "queue", "sqm.node_guest.download": "5000" },
+    config: config(),
+    code: "200",
+    sqmFile: true,
+  });
+  assert.equal(r.uci["sqm.node_guest.download"], "5000", "the cap is only written when it changes");
+  assert.doesNotMatch(r.log, /speed cap now/);
+});
+
+test("router sync: fair-sharing options already set by hand are kept", { skip }, () => {
+  const r = runSync({
+    settings: { ...paired, "sqm.node_guest": "queue", "sqm.node_guest.eqdisc_opts": "triple-isolate" },
+    config: config(),
+    code: "200",
+    sqmFile: true,
+  });
+  assert.equal(r.uci["sqm.node_guest.eqdisc_opts"], "triple-isolate");
+  assert.equal(r.uci["sqm.node_guest.qdisc_advanced"], undefined, "the fair-sharing block is skipped when options exist");
+  assert.match(r.log, /guest speed cap now 20 Mbit\/s/, "the cap itself still changes");
+});
+
+test("router sync: without an SQM config file the queue is not touched", { skip }, () => {
+  const r = runSync({
+    settings: { ...paired, "sqm.node_guest": "queue", "sqm.node_guest.download": "10000" },
+    config: config(),
+    code: "200",
+    sqmFile: false,
+  });
+  assert.equal(r.uci["sqm.node_guest.download"], "10000");
+  assert.equal(r.uci["sqm.node_guest.eqdisc_opts"], undefined);
+  assert.doesNotMatch(r.log, /speed cap now/);
 });
