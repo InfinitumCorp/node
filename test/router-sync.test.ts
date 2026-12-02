@@ -87,7 +87,10 @@ function runSync(opts: {
   const statePath = join(root, "node-state");
   if (opts.state !== undefined) writeFileSync(statePath, opts.state);
   const runnable = join(root, "nod-sync.sh");
-  writeFileSync(runnable, readFileSync(script, "utf8").replaceAll("/etc/config/sqm", sqmPath).replaceAll("/tmp/node-state", statePath));
+  const sqmInit = join(root, "sqm-init-stub"); // stands in for /etc/init.d/sqm; logs "sqm reloaded"
+  writeFileSync(runnable, readFileSync(script, "utf8").replaceAll("/etc/config/sqm", sqmPath).replaceAll("/etc/init.d/sqm", sqmInit).replaceAll("/tmp/node-state", statePath));
+  writeFileSync(sqmInit, `#!/bin/sh\necho "sqm reloaded" >> "$LOG_FILE"\nexit 0\n`);
+  chmodSync(sqmInit, 0o755);
   const write = (name: string, body: string) => { writeFileSync(join(stubs, name), body); chmodSync(join(stubs, name), 0o755); };
   const helper = join(root, "jsonfilter.cjs");
   writeFileSync(helper, JSONFILTER_HELPER);
@@ -244,17 +247,30 @@ test("router sync: a new speed cap is written to the guest SQM queue, which gets
   assert.equal(r.uci["sqm.node_guest.iqdisc_opts"], "dual-srchost");
   assert.match(r.log, /guest speed cap now 20 Mbit\/s/);
   assert.match(r.log, /guests now share the speed cap fairly/);
+  assert.match(r.log, /sqm reloaded/, "the SQM service is reloaded so the new queue takes effect");
 });
 
-test("router sync: an unchanged cap is not rewritten in the SQM queue", { skip }, () => {
+test("router sync: an unchanged cap is not rewritten or reloaded in the SQM queue", { skip }, () => {
   const r = runSync({
-    settings: { ...paired, "node.settings.max_mbps": "20", "sqm.node_guest": "queue", "sqm.node_guest.download": "5000" },
+    settings: { ...paired, "node.settings.max_mbps": "20", "sqm.node_guest": "queue", "sqm.node_guest.download": "5000", "sqm.node_guest.eqdisc_opts": "dual-dsthost" },
     config: config(),
     code: "200",
     sqmFile: true,
   });
   assert.equal(r.uci["sqm.node_guest.download"], "5000", "the cap is only written when it changes");
   assert.doesNotMatch(r.log, /speed cap now/);
+  assert.doesNotMatch(r.log, /sqm reloaded/, "no reload when nothing in the queue changed");
+});
+
+test("router sync: the SQM service is reloaded once when only fair sharing is added", { skip }, () => {
+  const r = runSync({
+    settings: { ...paired, "node.settings.max_mbps": "20", "sqm.node_guest": "queue", "sqm.node_guest.download": "20000", "sqm.node_guest.upload": "20000" },
+    config: config(),
+    code: "200",
+    sqmFile: true,
+  });
+  assert.equal(r.uci["sqm.node_guest.eqdisc_opts"], "dual-dsthost");
+  assert.equal(r.log.split("\n").filter((l) => l === "sqm reloaded").length, 1, "one reload for the fair-sharing edit");
 });
 
 test("router sync: fair-sharing options already set by hand are kept", { skip }, () => {
