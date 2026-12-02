@@ -10,6 +10,8 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 
 let config = { cidIssuer: "https://id.cumuluscloud.app", cidClient: "node", lang: null };
 let me = null;
+// The bar's sign-in returns to this page without its #view (it drops the hash), so the last view is kept here.
+const VIEW_KEY = "node:view";
 
 const token = () => (window.CumulusID && window.CumulusID.token()) || null;
 
@@ -660,6 +662,8 @@ document.addEventListener("click", (e) => {
 
 const VIEWS = { find: renderFind, privacy: renderPrivacy, host: renderHost, sign: renderSign, spot: renderSpot };
 async function route() {
+  // Not on the ?code step of a sign-in: that page only forwards to the token step, and the view is still wanted then.
+  if (!new URLSearchParams(location.search).has("code")) { try { sessionStorage.setItem(VIEW_KEY, location.hash); } catch {} }
   const name = (location.hash.match(/^#\/(\w+)/) || [])[1] || "find";
   const render = VIEWS[name] || renderFind;
   const tab = name === "sign" ? "host" : name === "spot" ? "find" : name;
@@ -704,8 +708,12 @@ async function start() {
   try { config = { ...config, ...(await api("GET", "/api/config")) }; } catch {}
   setup(config.lang);
   languagePicker();
+  // The bar marks a sign-in in progress under this key and clears it when the person comes back, so read it first.
+  const signingIn = sessionStorage.getItem(`cumulus-id:${config.cidClient}:pending`) !== null;
+  const back = signingIn ? sessionStorage.getItem(VIEW_KEY) : null;
   await loadBar();
   await loadMe();
+  if (back && me && !location.hash && back.startsWith("#/")) history.replaceState(null, "", location.pathname + location.search + back);
   window.addEventListener("cumulus-id", async () => { await loadMe(); route(); });
   window.addEventListener("hashchange", route);
   route();

@@ -28,6 +28,22 @@ test("\"Create a Cumulus ID\" reaches the bar's create flow (prompt=create), not
   assert.match(bar, /if \(opts && opts\.create\) u\.searchParams\.set\("prompt", "create"\)|prompt: "create"/);
 });
 
+test("after signing in or creating a Cumulus ID, the person returns to the tab they were on", async () => {
+  const { readFileSync } = await import("node:fs");
+  const app = readFileSync(new URL("../web/app.js", import.meta.url), "utf8");
+  const bar = readFileSync(new URL("../web/cumulus-bar.js", import.meta.url), "utf8");
+  // The bar's redirect URI drops the #hash, so the app must keep the view itself.
+  assert.match(bar, /const here = \(\) => \{ const u = new URL\(location\.href\); u\.hash = "";/);
+  assert.match(app, /const VIEW_KEY = "node:view";/);
+  assert.match(app, /sessionStorage\.setItem\(VIEW_KEY, location\.hash\)/);
+  // The pending-sign-in marker is read before loadBar(), because the bar clears it while it runs.
+  const start = app.slice(app.indexOf("async function start()"));
+  const marker = start.indexOf(":pending`");
+  assert.ok(marker > 0 && marker < start.indexOf("await loadBar()"), "pending marker must be read before loadBar()");
+  assert.match(start, /history\.replaceState\(null, "", location\.pathname \+ location\.search \+ back\)/);
+  assert.ok(start.indexOf("replaceState") < start.indexOf("route()"), "the view is restored before it is drawn");
+});
+
 test("the OpenAPI document lists every route the API documents", async () => {
   const { readFileSync } = await import("node:fs");
   const spec = JSON.parse(readFileSync(new URL("../web/openapi.json", import.meta.url), "utf8"));
