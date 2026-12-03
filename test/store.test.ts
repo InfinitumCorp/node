@@ -141,6 +141,30 @@ test("the public view of a hotspot has no owner, location or limits", async () =
   assert.equal((await store.publicHotspot(h.id, NOW))!.status, "quiet", "a paired router that is not live makes it quiet");
 });
 
+test("the retention sweep removes old rows even when nothing new is written", async () => {
+  const { sql, store } = fresh();
+  const DAY = 86_400_000;
+  const h = await store.addHotspot("cid_a", spot(), NOW);
+  await store.sweepRetention(NOW); // creates the tables; nothing to remove yet
+  const old = NOW - 101 * DAY, recent = NOW - 1 * DAY;
+  for (const hour of [old, recent]) {
+    await sql.run("INSERT INTO quality_samples (hotspot, area, hour, session, down_mbps, up_mbps, latency_ms, ok) VALUES (?, ?, ?, ?, 1, 1, 1, 1)", h.id, "u4pruc", hour, `s${hour}`);
+  }
+  await sql.run("INSERT INTO problem_reports (hotspot, day, reason, n) VALUES (?, ?, ?, 1)", h.id, NOW - 40 * DAY, "slow");
+  await sql.run("INSERT INTO problem_reports (hotspot, day, reason, n) VALUES (?, ?, ?, 1)", h.id, NOW - 10 * DAY, "slow");
+  await sql.run("INSERT INTO router_days (router, started_at, last_at, used_mb) VALUES (?, ?, ?, 5)", "r_idle", NOW - 60 * DAY, NOW - 50 * DAY);
+  await sql.run("INSERT INTO router_days (router, started_at, last_at, used_mb) VALUES (?, ?, ?, 5)", "r_open", NOW - 60 * DAY, NOW - 1 * DAY);
+
+  await store.sweepRetention(NOW);
+
+  const samples = (await sql.all("SELECT hour FROM quality_samples")).map((r) => Number(r.hour));
+  assert.deepEqual(samples, [recent], "a measurement past 100 days is gone; a recent one stays");
+  const reports = (await sql.all("SELECT day FROM problem_reports")).map((r) => Number(r.day));
+  assert.deepEqual(reports, [NOW - 10 * DAY], "a report from before the 35-day window is gone");
+  const routers = (await sql.all("SELECT router FROM router_days")).map((r) => r.router);
+  assert.deepEqual(routers, ["r_open"], "a router idle for 35 days is gone; one still counting is kept");
+});
+
 test("guest quality samples keep a 5-character area and a hashed session, never the raw session", async () => {
   const { sql, store } = fresh();
   const h = await store.addHotspot("cid_a", spot(), NOW);

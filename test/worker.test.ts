@@ -27,6 +27,12 @@ function fakeD1(name: string) {
   return { name, prepare, batch, stats, tables };
 }
 
+test("the cron trigger runs the retention sweep against the D1 binding", async () => {
+  const DB = fakeD1("cron");
+  await (worker as unknown as { scheduled(e: unknown, env: unknown): Promise<void> }).scheduled({}, { DB });
+  assert.ok(DB.tables().includes("quality_samples"), "the schema is created and the sweep ran without error");
+});
+
 function env(extra: Record<string, unknown> = {}) {
   const assetCalls: string[] = [];
   const ASSETS = {

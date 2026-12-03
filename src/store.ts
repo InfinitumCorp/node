@@ -352,6 +352,23 @@ export function openStore(sql: Sql) {
       await sql.run("DELETE FROM quality_samples WHERE hour < ?", cutoff);
       await sql.run("DELETE FROM venue_sessions WHERE hour < ?", cutoff);
     },
+    /**
+     * Retention sweep for the cron job (worker `scheduled`). The write paths prune only when new data arrives,
+     * so a quiet service would keep old rows past the retention in docs/play-data-safety.md. This removes them
+     * on a schedule: anonymous measurements past ANALYTICS_RETENTION_MS, problem reports and their per-day
+     * tokens from before the 35-day window, and router days with no activity in the last 35 days.
+     */
+    async sweepRetention(now = Date.now()) {
+      await init();
+      const day = now - (now % 86_400_000);
+      const window35 = now - 35 * 86_400_000;
+      await sql.run("DELETE FROM quality_samples WHERE hour < ?", now - ANALYTICS_RETENTION_MS);
+      await sql.run("DELETE FROM venue_sessions WHERE hour < ?", now - ANALYTICS_RETENTION_MS);
+      await sql.run("DELETE FROM problem_reports WHERE day < ?", day - 35 * 86_400_000);
+      await sql.run("DELETE FROM problem_seen WHERE day < ?", day);
+      // last_at, not started_at: an open day that is still counting is never removed.
+      await sql.run("DELETE FROM router_days WHERE last_at < ?", window35);
+    },
     async addQualitySample(s: { hotspot: string; session: string; downMbps?: number; upMbps?: number; latencyMs?: number; ok: boolean }, now = Date.now()) {
       await init();
       const h = await sql.get<{ area: string }>("SELECT area FROM hotspots WHERE id = ?", s.hotspot);

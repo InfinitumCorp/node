@@ -28,5 +28,7 @@
     // Paired routers: 10 calls a minute each (nod-sync makes 2 every 5 minutes).
     { "name": "ROUTER_LIMIT", "namespace_id": "4103", "simple": { "limit": 10, "period": 60 } }
   ],
+  // Daily retention sweep (worker `scheduled` -> store.sweepRetention). Takes effect on the next deploy.
+  "triggers": { "crons": ["17 3 * * *"] },
   "observability": { "enabled": true }
 }

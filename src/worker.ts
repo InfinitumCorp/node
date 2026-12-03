@@ -21,6 +21,10 @@ const limiter = (rl?: RateLimit) => rl && (async (key: string) => (await rl.limi
 let cached: { db: D1Like; store: Store; handle: ReturnType<typeof createApp> } | null = null;
 
 export default {
+  // Cron trigger (wrangler.jsonc "triggers"): removes data past its retention window even when nothing is written.
+  async scheduled(_event: unknown, env: Env): Promise<void> {
+    await openStore(d1(env.DB)).sweepRetention(Date.now());
+  },
   async fetch(req: Request, env: Env): Promise<Response> {
     if (!cached || cached.db !== env.DB) {
       const store = openStore(d1(env.DB));
