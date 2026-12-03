@@ -65,8 +65,19 @@ test("every precached shell file exists in web/, so the install step cannot fail
   assert.ok(w.added[0]!.length > 0);
   for (const path of w.added[0]!) {
     if (path === "/") { assert.ok(existsSync(new URL("index.html", webDir))); continue; }
+    // A folder page such as /privacy/ is served from its index.html, as Cloudflare and web/server.ts do.
+    if (path.endsWith("/")) { assert.ok(existsSync(new URL("." + path + "index.html", webDir)), `precache entry ${path} has no index.html in web/`); continue; }
     assert.ok(existsSync(new URL("." + path, webDir)), `precache entry ${path} has no file in web/`);
   }
+});
+
+test("the store-listing pages (privacy policy and deletion) are precached, so they work offline too", async () => {
+  const w = loadWorker();
+  let installed: Promise<any> | undefined;
+  w.listeners.install({ waitUntil: (p: Promise<any>) => { installed = p; } });
+  await installed;
+  assert.ok(w.added[0]!.includes("/privacy/"), "privacy policy page is not precached");
+  assert.ok(w.added[0]!.includes("/account/delete/"), "deletion page is not precached");
 });
 
 test("a failed precache is passed to waitUntil, so the worker does not activate a half-filled shell", async () => {
