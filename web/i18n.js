@@ -69,7 +69,7 @@ const RU = {
   "Licensed to partners in aggregate. Funds free access.": "Передаётся партнёрам только в обобщённом виде. Оплачивает бесплатный доступ.",
   "Saved.": "Сохранено.",
   "Delete my Nøde data": "Удалить мои данные Nøde",
-  "Delete your Nøde account, choices and hotspots? This can't be undone.": "Удалить аккаунт Nøde, настройки и точки? Это нельзя отменить.",
+  "Delete your Nøde account, choices and hotspots? This can't be undone. Your Cumulus ID account is not deleted.": "Удалить аккаунт Nøde, настройки и точки? Это нельзя отменить. Ваш аккаунт Cumulus ID не удаляется.",
 
   // purposes (titles and summaries come from the API in English)
   "Run the network": "Работа сети",

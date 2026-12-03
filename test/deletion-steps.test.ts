@@ -29,7 +29,7 @@ test("the deletion button and its page steps have Russian translations", () => {
 });
 
 test("the in-app confirmation names the same things the page says are deleted", () => {
-  assert.match(app, /Delete your Nøde account, choices and hotspots\? This can't be undone\./);
+  assert.match(app, /Delete your Nøde account, choices and hotspots\? This can't be undone\. Your Cumulus ID account is not deleted\./);
   assert.match(page, /Your Nøde account and the choices you have made about data\./);
   assert.match(page, /Hotspots you host, their paused times and notes, and the routers paired to them, including their keys\./);
 });

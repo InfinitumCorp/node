@@ -264,7 +264,7 @@ async function renderPrivacy() {
     setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
   });
   $("#erase").addEventListener("click", async () => {
-    if (!confirm(t("Delete your Nøde account, choices and hotspots? This can't be undone."))) return;
+    if (!confirm(t("Delete your Nøde account, choices and hotspots? This can't be undone. Your Cumulus ID account is not deleted."))) return;
     try { await api("DELETE", "/api/me"); }
     catch (e) { $("#saved").textContent = e.message; return; }
     try { localStorage.removeItem("node:session"); } catch {}
