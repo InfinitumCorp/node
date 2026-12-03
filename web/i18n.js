@@ -11,7 +11,7 @@ const RU = {
   "Your data": "Ваши данные",
   "Host": "Раздавать",
   "Sign in to continue": "Войдите, чтобы продолжить",
-  "Nøde uses your Cumulus ID. No separate password.": "Nøde использует ваш Cumulus ID. Отдельный пароль не нужен.",
+  "Use your Cumulus ID, Google or Apple account. No separate password.": "Войдите с Cumulus ID, аккаунтом Google или Apple. Отдельный пароль не нужен.",
   "Sign in with Cumulus ID": "Войти через Cumulus ID",
   "Create a Cumulus ID": "Создать Cumulus ID",
   "Creating one brings you straight back here, signed in.": "После создания вы сразу вернётесь сюда уже со входом.",

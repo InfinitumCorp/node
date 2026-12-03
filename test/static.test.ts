@@ -44,6 +44,17 @@ test("after signing in or creating a Cumulus ID, the person returns to the tab t
   assert.ok(start.indexOf("replaceState") < start.indexOf("route()"), "the view is restored before it is drawn");
 });
 
+test("the sign-in card names Google and Apple without hard-coding a provider button", async () => {
+  const { readFileSync } = await import("node:fs");
+  const html = readFileSync(new URL("../web/index.html", import.meta.url), "utf8");
+  const card = html.slice(html.indexOf('<template id="signin">'), html.indexOf("</template>", html.indexOf('<template id="signin">')));
+  // Store rules: the sign-in screen names Google and Apple (both are offered inside Cumulus ID).
+  assert.match(card, /Use your Cumulus ID, Google or Apple account/);
+  // Until the authorize request takes provider=google|apple, no direct provider buttons; only the two Cumulus ID actions.
+  assert.deepEqual([...card.matchAll(/data-action="([^"]+)"/g)].map((m) => m[1]), ["signin", "create"]);
+  assert.doesNotMatch(card, /<button[^>]*>\s*(Continue with Google|Sign in with Apple)/);
+});
+
 test("the OpenAPI document lists every route the API documents", async () => {
   const { readFileSync } = await import("node:fs");
   const spec = JSON.parse(readFileSync(new URL("../web/openapi.json", import.meta.url), "utf8"));
