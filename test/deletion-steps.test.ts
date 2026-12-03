@@ -57,6 +57,20 @@ test("every table that forget() clears is covered by the page's what-is-deleted 
   }
 });
 
+test("a failed in-app delete shows the error and does not sign the person out", () => {
+  // The erase handler must not sign out (or drop the local session) unless DELETE /api/me succeeded, and a failure
+  // must be shown in the visible status line instead of an unhandled rejection with no message.
+  const start = app.indexOf('$("#erase").addEventListener');
+  assert.ok(start > 0, "erase handler not found");
+  const handler = app.slice(start, app.indexOf("\n  });", start));
+  const del = handler.indexOf('await api("DELETE", "/api/me")');
+  assert.ok(del > 0, "erase handler does not call DELETE /api/me");
+  assert.match(handler.slice(0, del), /try \{ $/, "the DELETE call is not inside a try block");
+  assert.match(handler, /catch \(e\) \{ \$\("#saved"\)\.textContent = e\.message; return; \}/);
+  assert.ok(handler.indexOf("localStorage.removeItem") > del, "local session cleared before the delete succeeded");
+  assert.ok(handler.indexOf("CumulusID?.signOut()") > del, "signed out before the delete succeeded");
+});
+
 test("the page keeps the Cumulus ID account out of scope, as forget() does", () => {
   assert.doesNotMatch(forgetBody, /cumulus|id\.cumuluscloud/i);
   assert.match(page, /Nøde does not delete it; manage it at <a href="https:\/\/id\.cumuluscloud\.app">/);

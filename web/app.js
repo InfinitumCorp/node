@@ -265,7 +265,8 @@ async function renderPrivacy() {
   });
   $("#erase").addEventListener("click", async () => {
     if (!confirm(t("Delete your Nøde account, choices and hotspots? This can't be undone."))) return;
-    await api("DELETE", "/api/me");
+    try { await api("DELETE", "/api/me"); }
+    catch (e) { $("#saved").textContent = e.message; return; }
     try { localStorage.removeItem("node:session"); } catch {}
     window.CumulusID?.signOut();
   });
