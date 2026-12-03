@@ -32,8 +32,13 @@ async function serveStatic(res: ServerResponse, path: string) {
   try {
     data = await readFile(served);
   } catch {
-    served = join(WEB, "index.html");
-    data = await readFile(served); // the app handles its own routes
+    try {
+      served = join(file, "index.html"); // a folder page, e.g. /account/delete (as Cloudflare serves it)
+      data = await readFile(served);
+    } catch {
+      served = join(WEB, "index.html");
+      data = await readFile(served); // the app handles its own routes
+    }
   }
   const type = TYPES[extname(served)] ?? "text/html; charset=utf-8";
   res.writeHead(200, { "content-type": type, ...PAGE_HEADERS, "cache-control": type.startsWith("text/html") || rel === "sw.js" ? "no-cache" : "public, max-age=3600" });

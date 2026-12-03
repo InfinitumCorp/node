@@ -111,3 +111,22 @@ test("HEAD on a static path is served like GET", async () => {
     s.close();
   }
 });
+
+test("the public deletion page is served at /account/delete with no script and links to the in-app control", async () => {
+  const page = readFileSync(new URL("account/delete/index.html", WEB));
+  const s = await boot();
+  try {
+    for (const path of ["/account/delete", "/account/delete/"]) {
+      const r = await raw(s.port, "GET", path);
+      assert.equal(r.status, 200, path);
+      assert.equal(r.headers["content-type"], "text/html; charset=utf-8", path);
+      assert.ok(r.body.equals(page), `${path} serves the deletion page, not the app index`);
+    }
+  } finally {
+    s.close();
+  }
+  const html = page.toString("utf8");
+  assert.doesNotMatch(html, /<script\b/i, "no script: it must work under script-src 'self' without extra scripts");
+  assert.match(html, /href="\/#\/privacy"/);
+  assert.match(html, /Delete my Nøde data/);
+});
