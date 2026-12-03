@@ -17,6 +17,7 @@ const RU = {
   "Creating one brings you straight back here, signed in.": "После создания вы сразу вернётесь сюда уже со входом.",
   "Free basic access. Nothing optional is ever required to get online.": "Базовый доступ бесплатный. Чтобы выйти в интернет, ничего необязательного не требуется.",
   "What we collect": "Что мы собираем",
+  "Privacy policy": "Политика конфиденциальности",
   "Language": "Язык",
 
   // find

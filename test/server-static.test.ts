@@ -130,3 +130,19 @@ test("the public deletion page is served at /account/delete with no script and l
   assert.match(html, /href="\/#\/privacy"/);
   assert.match(html, /Delete my Nøde data/);
 });
+
+test("the privacy policy is served at /privacy with no script", async () => {
+  const page = readFileSync(new URL("privacy/index.html", WEB));
+  const s = await boot();
+  try {
+    for (const path of ["/privacy", "/privacy/"]) {
+      const r = await raw(s.port, "GET", path);
+      assert.equal(r.status, 200, path);
+      assert.equal(r.headers["content-type"], "text/html; charset=utf-8", path);
+      assert.ok(r.body.equals(page), `${path} serves the policy, not the app index`);
+    }
+  } finally {
+    s.close();
+  }
+  assert.doesNotMatch(page.toString("utf8"), /<script\b/i);
+});
