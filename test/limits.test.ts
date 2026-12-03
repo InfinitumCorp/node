@@ -18,11 +18,11 @@ const post = (body: unknown, headers: Record<string, string> = {}) =>
 test("anonymous telemetry is rate limited per address and per hotspot", async () => {
   const ip = counter(2), hotspot = counter(3);
   const app = createApp({ store: openStore(nodeSqlite()), env: {}, verify: async () => null, limits: { ip, hotspot } });
-  const send = async (h: string, from: string) => (await app(post({ kind: "visit", hotspot: h, session: "s" }, { "cf-connecting-ip": from })))!.status;
+  const send = async (h: string, from: string) => (await app(post({ kind: "visit", purpose: "venue_reports", hotspot: h, session: "s" }, { "cf-connecting-ip": from })))!.status;
 
   assert.equal(await send("hs_one", "203.0.113.1"), 404); // under the limits: unknown hotspot
   assert.equal(await send("hs_one", "203.0.113.1"), 404);
-  const third = await app(post({ kind: "visit", hotspot: "hs_one", session: "s" }, { "cf-connecting-ip": "203.0.113.1" }));
+  const third = await app(post({ kind: "visit", purpose: "venue_reports", hotspot: "hs_one", session: "s" }, { "cf-connecting-ip": "203.0.113.1" }));
   assert.equal(third!.status, 429);
   assert.equal(third!.headers.get("retry-after"), "60");
   assert.equal(await send("hs_one", "203.0.113.2"), 429); // another address, but hs_one is at its limit
@@ -33,7 +33,7 @@ test("anonymous telemetry is rate limited per address and per hotspot", async ()
 test("through the Russian mirror only the per-hotspot limit applies (addresses are hidden)", async () => {
   const ip = counter(0), hotspot = counter(100);
   const app = createApp({ store: openStore(nodeSqlite()), env: {}, verify: async () => null, limits: { ip, hotspot } });
-  const r = await app(post({ kind: "visit", hotspot: "hs_one", session: "s" }, { "x-node-mirror": "ru", "cf-connecting-ip": "198.51.100.9" }));
+  const r = await app(post({ kind: "visit", purpose: "venue_reports", hotspot: "hs_one", session: "s" }, { "x-node-mirror": "ru", "cf-connecting-ip": "198.51.100.9" }));
   assert.equal(r!.status, 404);
   assert.equal(ip.keys.length, 0);
 });
@@ -61,7 +61,7 @@ test("through the mirror a signed per-client id stands in for the address; forge
   const secret = "test-mirror-secret-0123456789abcdef";
   const ip = counter(1), hotspot = counter(100);
   const app = createApp({ store: openStore(nodeSqlite()), env: { NODE_MIRROR_SECRET: secret }, verify: async () => null, limits: { ip, hotspot } });
-  const send = async (tag: string) => (await app(post({ kind: "visit", hotspot: "hs_one", session: "s" }, { "x-node-mirror": "ru", "x-node-mirror-client": tag })))!.status;
+  const send = async (tag: string) => (await app(post({ kind: "visit", purpose: "venue_reports", hotspot: "hs_one", session: "s" }, { "x-node-mirror": "ru", "x-node-mirror-client": tag })))!.status;
 
   const tag = clientTag("198.51.100.7", secret);
   assert.equal(await send(tag), 404);
@@ -77,7 +77,7 @@ test("through the mirror a signed per-client id stands in for the address; forge
 test("with the mirror secret set, a request that only claims to come from the mirror is limited by address", async () => {
   const ip = counter(1), hotspot = counter(100);
   const app = createApp({ store: openStore(nodeSqlite()), env: { NODE_MIRROR_SECRET: "s3cret-s3cret-s3cret" }, verify: async () => null, limits: { ip, hotspot } });
-  const send = async () => (await app(post({ kind: "visit", hotspot: "hs_one", session: "s" }, { "x-node-mirror": "ru", "cf-connecting-ip": "192.0.2.50" })))!.status;
+  const send = async () => (await app(post({ kind: "visit", purpose: "venue_reports", hotspot: "hs_one", session: "s" }, { "x-node-mirror": "ru", "cf-connecting-ip": "192.0.2.50" })))!.status;
   assert.equal(await send(), 404);
   assert.equal(await send(), 429);
   assert.deepEqual([...new Set(ip.keys)], ["ip:192.0.2.50"]);

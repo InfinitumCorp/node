@@ -83,7 +83,7 @@ test("telemetry refuses unknown kinds and reasons, out-of-range numbers, and unk
   await a.call("PUT", "/api/me/consent", { as: "cid_t", body: { jurisdiction: "GB", choices: { host_bandwidth: true } } });
   const h = (await a.call("POST", "/api/me/hotspots", { as: "cid_t", body: spot })).json.hotspot;
 
-  const bad = (body: Record<string, unknown>) => a.call("POST", "/api/telemetry", { body: { hotspot: h.id, session: "s1", ...body } });
+  const bad = (body: Record<string, unknown>) => a.call("POST", "/api/telemetry", { body: { hotspot: h.id, session: "s1", purpose: body.kind === "quality" ? "network_quality" : "venue_reports", ...body } });
   assert.equal((await bad({ kind: "bogus" })).status, 400);
   assert.match((await bad({ kind: "bogus" })).json.error, /kind must be quality, visit or problem/);
   assert.equal((await bad({ kind: "problem", reason: "bogus" })).status, 400);
@@ -91,11 +91,28 @@ test("telemetry refuses unknown kinds and reasons, out-of-range numbers, and unk
   assert.equal((await bad({ kind: "quality", downMbps: 10_001 })).status, 400);
   assert.equal((await bad({ kind: "quality", latencyMs: 60_001 })).status, 400);
 
-  const missing = await a.call("POST", "/api/telemetry", { body: { kind: "visit", hotspot: "hs_doesnotexist", session: "s1" } });
+  const missing = await a.call("POST", "/api/telemetry", { body: { kind: "visit", purpose: "venue_reports", hotspot: "hs_doesnotexist", session: "s1" } });
   assert.equal(missing.status, 404);
   assert.equal(missing.json.error, "Unknown hotspot.");
 
   assert.equal((await bad({ kind: "problem", reason: "slow" })).status, 202);
+  a.close();
+});
+
+test("quality samples and visits are refused unless they declare the consent purpose they need", async () => {
+  const a = await boot();
+  await a.call("PUT", "/api/me/consent", { as: "cid_p", body: { jurisdiction: "GB", choices: { host_bandwidth: true } } });
+  const h = (await a.call("POST", "/api/me/hotspots", { as: "cid_p", body: spot })).json.hotspot;
+  const send = (body: Record<string, unknown>) => a.call("POST", "/api/telemetry", { body: { hotspot: h.id, session: "s1", ...body } });
+
+  for (const body of [{ kind: "quality", downMbps: 10 }, { kind: "quality", purpose: "venue_reports", downMbps: 10 }, { kind: "visit" }, { kind: "visit", purpose: "network_quality" }]) {
+    const r = await send(body);
+    assert.equal(r.status, 403, JSON.stringify(body));
+    assert.match(r.json.error, /Send purpose "(network_quality|venue_reports)"/);
+  }
+  assert.equal((await send({ kind: "quality", purpose: "network_quality", downMbps: 10 })).status, 202);
+  assert.equal((await send({ kind: "visit", purpose: "venue_reports" })).status, 202);
+  assert.equal((await send({ kind: "problem", reason: "slow" })).status, 202, "problem reports carry no consent purpose");
   a.close();
 });
 
@@ -105,7 +122,7 @@ test("telemetry and router check-ins answer 429 with retry-after when a limiter 
   await a.call("PUT", "/api/me/consent", { as: "cid_l", body: { jurisdiction: "GB", choices: { host_bandwidth: true } } });
   const h = (await a.call("POST", "/api/me/hotspots", { as: "cid_l", body: spot })).json.hotspot;
 
-  const tel = await a.call("POST", "/api/telemetry", { body: { kind: "visit", hotspot: h.id, session: "s" } });
+  const tel = await a.call("POST", "/api/telemetry", { body: { kind: "visit", purpose: "venue_reports", hotspot: h.id, session: "s" } });
   assert.equal(tel.status, 429);
   assert.equal(tel.headers.get("retry-after"), "60");
   a.close();

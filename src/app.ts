@@ -240,6 +240,11 @@ export function createApp(opts: Options) {
       if (!allowed) return new Response(JSON.stringify({ error: "Too many measurements. Try again in a minute." }), {
         status: 429, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "retry-after": "60" },
       });
+      // A quality sample or a visit must name the consent purpose it needs. The web app sends it only while that
+      // switch is on. This checks the declared purpose, not the guest's own choice: anonymous guests have no
+      // account, so the server cannot see it. Native apps must send the same purpose only after the switch is on.
+      const needs = b.kind === "quality" ? "network_quality" : b.kind === "visit" ? "venue_reports" : null;
+      if (needs && b.purpose !== needs) throw new HttpError(403, `Send purpose "${needs}" with this measurement, and only while that choice is on.`);
       let ok: boolean;
       if (b.kind === "quality") {
         ok = await store.addQualitySample({

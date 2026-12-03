@@ -179,7 +179,7 @@ async function measure(hotspot, button) {
   const consent = me?.consent;
   const session = sessionId();
   const tasks = [];
-  if (consent?.venue_reports?.granted) tasks.push(api("POST", "/api/telemetry", { kind: "visit", hotspot, session }).catch(() => {}));
+  if (consent?.venue_reports?.granted) tasks.push(api("POST", "/api/telemetry", { kind: "visit", hotspot, session, purpose: "venue_reports" }).catch(() => {}));
   if (consent?.network_quality?.granted) {
     const t0 = performance.now();
     let ok = true, latencyMs, downMbps;
@@ -191,7 +191,7 @@ async function measure(hotspot, button) {
       const bytes = (await r.arrayBuffer()).byteLength;
       downMbps = Math.round(((bytes * 8) / ((performance.now() - t1) / 1000) / 1e6) * 10) / 10;
     } catch { ok = false; }
-    tasks.push(api("POST", "/api/telemetry", { kind: "quality", hotspot, session, ok, latencyMs, downMbps }).catch(() => {}));
+    tasks.push(api("POST", "/api/telemetry", { kind: "quality", hotspot, session, purpose: "network_quality", ok, latencyMs, downMbps }).catch(() => {}));
   }
   await Promise.all(tasks);
   button.textContent = tasks.length ? t("Thanks") : t("Connected");

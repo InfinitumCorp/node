@@ -322,6 +322,13 @@
                       "problem"
                     ]
                   },
+                  "purpose": {
+                    "enum": [
+                      "network_quality",
+                      "venue_reports"
+                    ],
+                    "description": "Required for quality (network_quality) and visit (venue_reports). Send it only while that choice is on; the server refuses the measurement otherwise (403)."
+                  },
                   "hotspot": {
                     "type": "string"
                   },

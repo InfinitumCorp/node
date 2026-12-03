@@ -123,11 +123,11 @@ test("reports need a licensed key, suppress small groups, and never carry identi
   await a.call("PUT", "/api/me/consent", { as: "cid_h", body: { choices: { host_bandwidth: true } } });
   const h = (await a.call("POST", "/api/me/hotspots", { as: "cid_h", body: { name: "Library", kind: "business", ssid: "Nøde", lat: 40.7128, lng: -74.006 } })).json.hotspot;
   for (let i = 0; i < 12; i++) {
-    assert.equal((await a.call("POST", "/api/telemetry", { body: { kind: "quality", hotspot: h.id, session: `s${i}`, downMbps: 20 + i, latencyMs: 30 } })).status, 202);
-    await a.call("POST", "/api/telemetry", { body: { kind: "visit", hotspot: h.id, session: `s${i}` } });
+    assert.equal((await a.call("POST", "/api/telemetry", { body: { kind: "quality", purpose: "network_quality", hotspot: h.id, session: `s${i}`, downMbps: 20 + i, latencyMs: 30 } })).status, 202);
+    await a.call("POST", "/api/telemetry", { body: { kind: "visit", purpose: "venue_reports", hotspot: h.id, session: `s${i}` } });
   }
   a.tick(3_600_000);
-  for (let i = 0; i < 3; i++) await a.call("POST", "/api/telemetry", { body: { kind: "quality", hotspot: h.id, session: `t${i}`, downMbps: 5 } });
+  for (let i = 0; i < 3; i++) await a.call("POST", "/api/telemetry", { body: { kind: "quality", purpose: "network_quality", hotspot: h.id, session: `t${i}`, downMbps: 5 } });
 
   const area = geohash(40.7128, -74.006, 4);
   assert.equal((await a.call("GET", `/api/reports/connectivity?area=${area}`)).status, 401);
@@ -333,7 +333,7 @@ test("a host sees guests' speed at their own hotspot only once 10 guests measure
   const h = (await a.call("POST", "/api/me/hotspots", { as: "cid_q", body: { name: "Library", kind: "business", lat: 1, lng: 1 } })).json.hotspot;
   const q = () => a.call("GET", `/api/me/hotspots/${h.id}/quality`, { as: "cid_q" });
   assert.equal((await a.call("GET", `/api/me/hotspots/${h.id}/quality`, { as: "cid_other" })).status, 404, "owner only");
-  const sample = (i: number, ok = true) => a.call("POST", "/api/telemetry", { body: { kind: "quality", hotspot: h.id, session: `guest-${i}`, ok, downMbps: 10 + i, latencyMs: 30 + i } });
+  const sample = (i: number, ok = true) => a.call("POST", "/api/telemetry", { body: { kind: "quality", purpose: "network_quality", hotspot: h.id, session: `guest-${i}`, ok, downMbps: 10 + i, latencyMs: 30 + i } });
   for (let i = 0; i < 9; i++) await sample(i);
   assert.deepEqual((await q()).json, { days: 7, enough: false, minSessions: 10 });
   await sample(9, false);
@@ -441,7 +441,7 @@ test("anonymous measurements are deleted after 100 days", async () => {
   const a = await boot();
   await a.call("PUT", "/api/me/consent", { as: "cid_old", body: { choices: { host_bandwidth: true } } });
   const h = (await a.call("POST", "/api/me/hotspots", { as: "cid_old", body: { name: "Cafe", kind: "business", lat: 1, lng: 1 } })).json.hotspot;
-  const send = (kind: string, session: string) => a.call("POST", "/api/telemetry", { body: { kind, hotspot: h.id, session, downMbps: 10 } });
+  const send = (kind: string, session: string) => a.call("POST", "/api/telemetry", { body: { kind, purpose: kind === "quality" ? "network_quality" : "venue_reports", hotspot: h.id, session, downMbps: 10 } });
   await send("quality", "old"); await send("visit", "old");
   const count = async () => (await a.store.venueReport(h.id, 0, T0 + 400 * 86_400_000)).suppressed;
   assert.equal(await count(), 1, "kept while fresh");

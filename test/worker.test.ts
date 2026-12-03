@@ -88,7 +88,7 @@ test("a different D1 binding gets its own store and its own schema", async () =>
 });
 
 test("a refused telemetry rate limit answers 429 and a granted one reaches the store", async () => {
-  const body = JSON.stringify({ hotspot: "hs_unknown1", session: "s-1", kind: "quality", ok: true });
+  const body = JSON.stringify({ hotspot: "hs_unknown1", session: "s-1", kind: "quality", purpose: "network_quality", ok: true });
   const headers = { "content-type": "application/json", "cf-connecting-ip": "203.0.113.7" };
   const seen: string[] = [];
   const limiter = (success: boolean) => ({ limit: async ({ key }: { key: string }) => (seen.push(key), { success }) });
