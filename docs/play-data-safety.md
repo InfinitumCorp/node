@@ -24,7 +24,7 @@ Router data (host's router, after pairing): the router reports its state (sharin
 ## Amplitude (analytics)
 
 - The Amplitude Browser SDK is loaded on every page (`web/amplitude-boot.js`, `web/amplitude.vendor.js`), with a public API key.
-- Only page views and sessions are measured. No autocapture, no session replay, no remote config, no IP tracking. This is the intended setup; the vendored SDK's init options were not re-checked in this round, so confirm them in `web/amplitude.vendor.js` before submission.
+- Only page views and sessions are measured. No autocapture, no session replay, no remote config, no IP tracking. The vendored SDK's init options (`Hv` in `web/amplitude.vendor.js`, passed to `init` by `initInfinitumAmplitude`) turn on only `autocapture.pageViews` and `autocapture.sessions`, and set `trackingOptions.ipAddress`, `fetchRemoteConfig` and `remoteConfig.fetchRemoteConfig` to false. `test/amplitude-config.test.ts` pins these options; re-check them when the vendored SDK is updated.
 - Declare as analytics, collected, and shared with Amplitude as a service provider. William confirms the "shared" answer against Play's definition before submission.
 - Network hosts it may connect to (`web/_headers` `connect-src`): `https://api2.amplitude.com` and `https://api.amplitude.com`. No other third-party network host is allowed.
 
