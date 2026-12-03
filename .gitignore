@@ -1,4 +1,6 @@
 node_modules/
+# Local build-run logs (scratch output, never product code).
+.nt-logs/
 *.db
 *.db-shm
 *.db-wal

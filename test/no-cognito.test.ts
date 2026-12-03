@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,29 +14,47 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const skipDirs = new Set([".git", "node_modules"]);
 const self = relative(root, fileURLToPath(import.meta.url));
 
-function* files(dir: string, includeMarkdown = false): Generator<string> {
+function* walk(dir: string): Generator<string> {
   for (const name of readdirSync(dir)) {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) {
-      if (!skipDirs.has(name)) yield* files(path, includeMarkdown);
-    } else if (includeMarkdown || !name.endsWith(".md")) {
-      yield path;
+      if (!skipDirs.has(name)) yield* walk(path);
+    } else {
+      yield relative(root, path).split(sep).join("/");
     }
+  }
+}
+
+// The files the repo would keep: tracked files plus untracked files that are not
+// gitignored. Ignored paths (local .env files, the .nt-logs/ scratch run logs) are not
+// part of the product, and a log that quotes the word must not turn the suite red.
+// Without git, fall back to walking the tree.
+function repoFiles(): string[] {
+  try {
+    const out = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    return out.split("\0").filter(Boolean);
+  } catch {
+    return [...walk(root)];
+  }
+}
+
+function read(rel: string): string | null {
+  try {
+    return readFileSync(join(root, rel), "utf8");
+  } catch {
+    return null; // deleted or binary file
   }
 }
 
 test("no Cognito sign-in path remains in code, config or the web app", () => {
   const hits: string[] = [];
-  for (const path of files(root)) {
-    const rel = relative(root, path).split(sep).join("/");
-    if (rel === self.split(sep).join("/")) continue;
-    let text: string;
-    try {
-      text = readFileSync(path, "utf8");
-    } catch {
-      continue; // binary file
-    }
-    if (/cognito/i.test(text)) hits.push(rel);
+  for (const rel of repoFiles()) {
+    if (rel.endsWith(".md") || rel === self.split(sep).join("/")) continue;
+    const text = read(rel);
+    if (text !== null && /cognito/i.test(text)) hits.push(rel);
   }
   assert.deepEqual(hits, [], "remove Cognito sign-in (STORE-LAUNCH-RULES §0); sign-in is Cumulus ID only");
 });
@@ -44,10 +63,10 @@ test("no Cognito sign-in path remains in code, config or the web app", () => {
 // records the removal, so it names Cognito on purpose.
 test("no README or doc page offers Cognito sign-in", () => {
   const hits: string[] = [];
-  for (const path of files(root, true)) {
-    const rel = relative(root, path).split(sep).join("/");
+  for (const rel of repoFiles()) {
     if (!rel.endsWith(".md") || rel === "PROGRESS.md") continue;
-    if (/cognito/i.test(readFileSync(path, "utf8"))) hits.push(rel);
+    const text = read(rel);
+    if (text !== null && /cognito/i.test(text)) hits.push(rel);
   }
   assert.deepEqual(hits, [], "docs must not offer Cognito sign-in (STORE-LAUNCH-RULES §0)");
 });
