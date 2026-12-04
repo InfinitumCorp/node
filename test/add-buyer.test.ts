@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { nodeSqlite } from "../src/sqlite-node.ts";
 import { openStore, sha256 } from "../src/store.ts";
 
@@ -14,7 +15,8 @@ import { openStore, sha256 } from "../src/store.ts";
 // only its hash is stored; the --d1 SQL applies cleanly to the real schema and authenticates that key;
 // and a bad invocation changes nothing.
 
-const root = new URL("..", import.meta.url).pathname;
+// fileURLToPath, not URL.pathname: on Windows pathname is "/C:/..." which spawn rejects as a cwd (status null).
+const root = fileURLToPath(new URL("..", import.meta.url));
 const script = "scripts/add-buyer.ts";
 
 function run(args: string[], dbPath: string) {
@@ -25,13 +27,22 @@ function run(args: string[], dbPath: string) {
   });
 }
 
+// Handles opened by a test are closed before the temp folder is removed: on Windows an open
+// SQLite file cannot be deleted (EPERM), so the cleanup must come after close.
+let handles: { close(): void }[] = [];
+function track<T extends { close(): void }>(h: T): T {
+  handles.push(h);
+  return h;
+}
+
 function withTempDb(fn: (dir: string, dbPath: string) => Promise<void>) {
   return async () => {
     const dir = mkdtempSync(join(tmpdir(), "node-add-buyer-"));
     try {
       await fn(dir, join(dir, "node.db"));
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      for (const h of handles.splice(0)) h.close();
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   };
 }
@@ -58,7 +69,7 @@ test("add-buyer: default path stores only the key's hash and the key authenticat
   const key = res.stdout.trim();
   assert.match(key, /^nb_[A-Za-z0-9_-]{32}$/, "the key is printed once in the nb_ format");
 
-  const store = openStore(nodeSqlite(dbPath));
+  const store = openStore(track(nodeSqlite(dbPath)));
   const buyer = await store.buyer(key);
   assert.deepEqual(buyer, { name: "Metro ISP planning", products: ["connectivity", "venue_activity"], license: "LIC-2026-001" });
   assert.equal(await store.buyer("nb_not-the-key"), null, "a wrong key does not authenticate");
@@ -85,7 +96,7 @@ test("add-buyer --d1: prints a key and an INSERT that applies to the real schema
   assert.ok(!sql.includes(key), "the INSERT never contains the plain key");
 
   // Create the schema the way the server does, then run the printed INSERT against it.
-  const store = openStore(nodeSqlite(dbPath));
+  const store = openStore(track(nodeSqlite(dbPath)));
   assert.equal(await store.buyer("warm-up"), null);
   const db = new DatabaseSync(dbPath);
   db.exec(sql);
@@ -100,7 +111,7 @@ test("add-buyer --d1: quotes names with apostrophes so the INSERT stays valid", 
   const sql = res.stdout.split("\n").find((l) => l.startsWith("sql: "))!.slice("sql: ".length);
   const key = res.stdout.split("\n").find((l) => l.startsWith("key "))!.split(": ")[1];
 
-  const store = openStore(nodeSqlite(dbPath));
+  const store = openStore(track(nodeSqlite(dbPath)));
   await store.buyer("warm-up");
   const db = new DatabaseSync(dbPath);
   db.exec(sql);
