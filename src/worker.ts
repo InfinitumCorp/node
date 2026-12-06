@@ -23,7 +23,7 @@ let cached: { db: D1Like; store: Store; handle: ReturnType<typeof createApp> } |
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     if (!cached || cached.db !== env.DB) {
-      const store = openStore(d1(env.DB));
+      const store = openStore(d1(env.DB), env as unknown as Record<string, unknown>);
       cached = { db: env.DB, store, handle: createApp({
         store, env: env as unknown as Record<string, unknown>,
         limits: { ip: limiter(env.TELEMETRY_IP), hotspot: limiter(env.TELEMETRY_HOTSPOT), router: limiter(env.ROUTER_LIMIT) },

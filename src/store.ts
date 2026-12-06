@@ -1,4 +1,5 @@
 import type { LedgerEntry, Purpose } from "./consent.ts";
+import { INFO_PURPOSE, openField, sealField } from "./crypt.ts";
 import { MIN_GROUP, geohash, geohashCenter, hourOf, percentile, roundCount, suppress } from "./privacy.ts";
 import { SCHEMA, type Sql } from "./sql.ts";
 
@@ -7,7 +8,9 @@ import { SCHEMA, type Sql } from "./sql.ts";
  *  - identity: accounts (keyed by Cumulus ID), the consent ledger, hosts and their hotspots;
  *  - analytics: samples keyed by a rotating random session id, a geohash cell and an hour.
  * No analytics table has an account column, and no report reads the identity tables.
- * Runs on D1 in production and node:sqlite locally (see sql.ts).
+ * Runs on D1 in production and node:sqlite locally (see sql.ts). Free-text columns the product
+ * persists (host notes) and commercial secrets (buyer license refs) are sealed at rest with
+ * inf512-v1 when INF512_MASTER_KEY is configured; without it they stay plaintext (see crypt.ts).
  */
 
 export type HotspotKind = "home" | "business" | "relay" | "gateway" | "phone";
@@ -89,17 +92,18 @@ export const PROBLEM_FLOOR = 2;
 /** Anonymous measurements are kept this long, a little over the longest report (92 days), then deleted. */
 export const ANALYTICS_RETENTION_MS = 100 * 86_400_000;
 
-export function openStore(sql: Sql) {
+export function openStore(sql: Sql, env: Record<string, unknown> = {}) {
   let lastPrune = -Infinity;
   let ready: Promise<void> | null = null;
   const init = () => (ready ??= sql.batch(SCHEMA).catch((e) => { ready = null; throw e; }));
 
-  const toHotspot = (r: Row, withOwner = false): Hotspot => {
+  const toHotspot = async (r: Row, withOwner = false): Promise<Hotspot> => {
     const c = geohashCenter(String(r.area));
     return {
       id: String(r.id), name: String(r.name), kind: r.kind as HotspotKind, ssid: String(r.ssid), area: String(r.area),
       lat: c.lat, lng: c.lng, active: Boolean(r.active), pausedUntil: r.paused_until == null ? null : Number(r.paused_until), limits: JSON.parse(String(r.limits)) as HostLimits,
-      note: r.note == null ? "" : String(r.note),
+      // Host's note for guests: sealed at rest (inf512-v1); legacy plaintext opens as itself.
+      note: r.note == null ? "" : await openField(env, INFO_PURPOSE.note, String(r.id), String(r.note)),
       updatedAt: Number(r.updated_at), ...(withOwner ? { owner: String(r.owner) } : {}),
     };
   };
@@ -199,7 +203,7 @@ export function openStore(sql: Sql) {
       await init();
       const r = await sql.get(`SELECT h.*, p.until AS paused_until, n.note AS note FROM hotspots h LEFT JOIN hotspot_pauses p ON p.hotspot = h.id LEFT JOIN hotspot_notes n ON n.hotspot = h.id WHERE h.id = ?`, hid);
       if (!r || (owner && r.owner !== owner)) return null;
-      return toHotspot(r, Boolean(owner));
+      return await toHotspot(r, Boolean(owner));
     },
     /**
      * What a guest who scanned a sign may see: the name, the network and whether it's sharing.
@@ -218,7 +222,7 @@ export function openStore(sql: Sql) {
         id: String(r.id), name: String(r.name), ssid: String(r.ssid), kind: r.kind as HotspotKind,
         status: status as "sharing" | "paused" | "off" | "quiet", verified: live,
         pausedUntil: r.paused_until == null ? null : Number(r.paused_until),
-        note: r.note == null ? "" : String(r.note),
+        note: r.note == null ? "" : await openField(env, INFO_PURPOSE.note, String(r.id), String(r.note)),
         // When it shares (hours 0-23, empty = any time). Not sensitive, and guests need it.
         hours: ((JSON.parse(String(r.limits)) as HostLimits).hours ?? []).slice().sort((a, b) => a - b),
       };
@@ -242,8 +246,8 @@ export function openStore(sql: Sql) {
     },
     async myHotspots(owner: string): Promise<Hotspot[]> {
       await init();
-      return (await sql.all(`SELECT h.*, p.until AS paused_until, n.note AS note FROM hotspots h LEFT JOIN hotspot_pauses p ON p.hotspot = h.id LEFT JOIN hotspot_notes n ON n.hotspot = h.id
-        WHERE h.owner = ? ORDER BY h.updated_at DESC`, owner)).map((r) => toHotspot(r, true));
+      return await Promise.all((await sql.all(`SELECT h.*, p.until AS paused_until, n.note AS note FROM hotspots h LEFT JOIN hotspot_pauses p ON p.hotspot = h.id LEFT JOIN hotspot_notes n ON n.hotspot = h.id
+        WHERE h.owner = ? ORDER BY h.updated_at DESC`, owner)).map((r) => toHotspot(r, true)));
     },
     async updateHotspot(hid: string, owner: string, patch: { name?: string; ssid?: string; active?: boolean; pausedUntil?: number | null; limits?: Partial<HostLimits>; note?: string }, now = Date.now()): Promise<Hotspot | null> {
       const cur = await store.hotspot(hid, owner);
@@ -256,7 +260,8 @@ export function openStore(sql: Sql) {
       if (patch.pausedUntil != null && patch.pausedUntil > now) await sql.run("INSERT INTO hotspot_pauses (hotspot, until) VALUES (?, ?)", hid, patch.pausedUntil);
       if (patch.note !== undefined) {
         await sql.run("DELETE FROM hotspot_notes WHERE hotspot = ?", hid);
-        if (patch.note) await sql.run("INSERT INTO hotspot_notes (hotspot, note) VALUES (?, ?)", hid, patch.note);
+        // Sealed at rest with the hotspot id bound into the info string; plaintext when no key is set.
+        if (patch.note) await sql.run("INSERT INTO hotspot_notes (hotspot, note) VALUES (?, ?)", hid, await sealField(env, INFO_PURPOSE.note, hid, patch.note));
       }
       return store.hotspot(hid, owner);
     },
@@ -282,7 +287,7 @@ export function openStore(sql: Sql) {
           seen.add(String(r.id));
           const live = Number(r.n_live) > 0;
           if (Number(r.n_routers) > 0 && !live) continue;
-          out.push({ ...toHotspot(r), verified: live });
+          out.push({ ...(await toHotspot(r)), verified: live });
         }
       }
       return out;
@@ -408,13 +413,19 @@ export function openStore(sql: Sql) {
     async addBuyer(name: string, products: string[], license: string, now = Date.now()) {
       await init();
       const key = `nb_${random(24)}`;
-      await sql.run("INSERT INTO buyers (key_hash, name, products, license, created_at) VALUES (?, ?, ?, ?, ?)", await sha256(key), name, JSON.stringify(products), license, now);
+      const kh = await sha256(key);
+      // The license reference is sealed at rest (inf512-v1) with the key hash bound into the info
+      // string; plaintext when no master key is configured.
+      await sql.run("INSERT INTO buyers (key_hash, name, products, license, created_at) VALUES (?, ?, ?, ?, ?)",
+        kh, name, JSON.stringify(products), await sealField(env, INFO_PURPOSE.license, kh, license), now);
       return key; // shown once
     },
     async buyer(key: string): Promise<{ name: string; products: string[]; license: string } | null> {
       await init();
-      const r = await sql.get("SELECT name, products, license FROM buyers WHERE key_hash = ?", await sha256(key));
-      return r ? { name: String(r.name), products: JSON.parse(String(r.products)) as string[], license: String(r.license) } : null;
+      const kh = await sha256(key);
+      const r = await sql.get("SELECT name, products, license FROM buyers WHERE key_hash = ?", kh);
+      if (!r) return null;
+      return { name: String(r.name), products: JSON.parse(String(r.products)) as string[], license: await openField(env, INFO_PURPOSE.license, kh, String(r.license)) };
     },
     async logReport(buyer: string, product: string, query: string, rows: number, suppressed: number, now = Date.now()) {
       await init();
