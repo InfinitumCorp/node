@@ -16,6 +16,7 @@ Free community Wi-Fi: fixed gateways at venues and homes, extended by Nøde rout
 | `src/privacy.ts` | Geohash coarsening, hour buckets, small-group suppression, count rounding |
 | `src/store.ts` | Identity tables and analytics tables that never join |
 | `src/cid.ts` | Cumulus ID token verification (copied from `architect`) |
+| `src/crypt.ts`, `third_party/inf512-v1/` | Encryption at rest (inf512-v1) — [SECURITY-ENCRYPTION.md](SECURITY-ENCRYPTION.md) |
 | `web/` | The Nøde web app (installable PWA): find Wi-Fi, your data choices, host controls |
 | `firmware/openwrt/` | Router setup for Nøde Home / Business / Relay / Gateway: isolated guest AP, 802.11s mesh, SQM caps shared fairly between guests, schedule and daily limit |
 | `web/openapi.json` | OpenAPI 3.1 description of the API (served at `/openapi.json`; a test checks it covers every route) |
@@ -36,6 +37,7 @@ Settings (environment variables, never committed):
 | `NODE_DB` | SQLite file, default `node.db` |
 | `CID_ISSUER` | Cumulus ID issuer the server verifies against. Default `https://id.cumuluscloud.app/realms/cumulus`. |
 | `CID_PUBLIC_ISSUER` | Where the browser sends people to sign in. Set to the Cumulus ID mirror for Russia so sign-in works without a VPN. |
+| `INF512_MASTER_KEY` | 64 bytes (128 hex chars or base64). When set, host notes and buyer license refs are sealed at rest with inf512-v1 — see [SECURITY-ENCRYPTION.md](SECURITY-ENCRYPTION.md). Without it they stay plaintext and a warning is logged. |
 
 Issue a data-license key (printed once, stored hashed):
 
