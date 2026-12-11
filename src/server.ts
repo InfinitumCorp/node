@@ -41,8 +41,9 @@ async function serveStatic(res: ServerResponse, path: string) {
 }
 
 export function createNodeHandler(opts: Partial<Options> = {}) {
-  const store = opts.store ?? openStore(nodeSqlite(process.env.NODE_DB ?? "node.db"));
-  const handle = createApp({ ...opts, store, env: opts.env ?? process.env });
+  const env = opts.env ?? process.env;
+  const store = opts.store ?? openStore(nodeSqlite(process.env.NODE_DB ?? "node.db"), env);
+  const handle = createApp({ ...opts, store, env });
   return async (req: IncomingMessage, res: ServerResponse) => {
     try {
       const r = await handle(await toRequest(req));
