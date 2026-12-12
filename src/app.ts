@@ -77,9 +77,32 @@ class HttpError extends Error {
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 
+/** Read at most `max` bytes of the body; stop reading (and 413) as soon as it is exceeded. */
+async function readCapped(req: Request, max: number): Promise<string> {
+  const declared = Number(req.headers.get("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > max) throw new HttpError(413, "Request too large.");
+  if (!req.body) return "";
+  const reader = req.body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => {});
+      throw new HttpError(413, "Request too large.");
+    }
+    parts.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) { all.set(p, at); at += p.byteLength; }
+  return new TextDecoder().decode(all);
+}
+
 async function body(req: Request, max = 16_384): Promise<Record<string, unknown>> {
-  const text = await req.text();
-  if (text.length > max) throw new HttpError(413, "Request too large.");
+  const text = await readCapped(req, max);
   if (!text) return {};
   try {
     const v = JSON.parse(text);
@@ -171,6 +194,13 @@ export function createApp(opts: Options) {
     if (!profile) throw new HttpError(401, "Sign in with Cumulus ID.");
     return profile;
   }
+
+  /** Hosting is its own consent: without it no hotspot can be added or started. */
+  async function hostingAllowed(cid: string) {
+    const acct = await store.ensureAccount(cid, undefined, now());
+    return currentConsent(await store.ledger(cid), jurisdiction(acct.jurisdiction)).host_bandwidth.granted;
+  }
+  const HOSTING_OFF = "Turn on “Share my connection” first. It's separate from using Nøde.";
 
   async function buyer(req: Request, product: string) {
     const key = req.headers.get("x-node-buyer-key") ?? "";
@@ -339,10 +369,14 @@ export function createApp(opts: Options) {
         if (typeof choices !== "object") throw new HttpError(400, "choices must be an object.");
         const j = jurisdiction(acct.jurisdiction);
         const current = currentConsent(await store.ledger(p.cid), j);
-        for (const [k, v] of Object.entries(choices)) {
+        // All choices are checked before any is recorded, so a refused request changes nothing.
+        const changes = Object.entries(choices).flatMap(([k, v]) => {
           if (!isPurpose(k)) throw new HttpError(400, `Unknown purpose ${k}.`);
-          if (PURPOSES.find((x) => x.id === k)!.necessary) continue;
+          if (PURPOSES.find((x) => x.id === k)!.necessary) return [];
           if (typeof v !== "boolean") throw new HttpError(400, `${k} must be true or false.`);
+          return [[k, v] as const];
+        });
+        for (const [k, v] of changes) {
           if (current[k].source !== "choice" || current[k].granted !== v) await store.record(p.cid, k, v, POLICY_VERSION, now());
         }
         // Turning off hosting stops every hotspot this person runs, at once.
@@ -352,10 +386,7 @@ export function createApp(opts: Options) {
       if (path === "/api/me/hotspots" && m === "GET") return json(200, { hotspots: await store.myHotspots(p.cid) });
       if (path === "/api/me/summary" && m === "GET") return json(200, await store.hostSummary(p.cid, now()));
       if (path === "/api/me/hotspots" && m === "POST") {
-        const acct = await store.ensureAccount(p.cid, undefined, now());
-        if (!currentConsent(await store.ledger(p.cid), jurisdiction(acct.jurisdiction)).host_bandwidth.granted) {
-          throw new HttpError(403, "Turn on “Share my connection” first. It's separate from using Nøde.");
-        }
+        if (!(await hostingAllowed(p.cid))) throw new HttpError(403, HOSTING_OFF);
         const b = await body(req);
         const kind = b.kind as HotspotKind;
         if (!HOTSPOT_KINDS.includes(kind)) throw new HttpError(400, `kind must be one of ${HOTSPOT_KINDS.join(", ")}.`);
@@ -382,12 +413,16 @@ export function createApp(opts: Options) {
       const hm = /^\/api\/me\/hotspots\/(hs_[A-Za-z0-9_-]{6,20})(\/activity)?$/.exec(path);
       if (hm && !hm[2] && m === "PATCH") {
         const b = await body(req);
+        // Not Boolean(): the string "false" must never start a hotspot.
+        if (b.active != null && typeof b.active !== "boolean") throw new HttpError(400, "active must be true or false.");
+        // Stopping is always allowed; starting needs the hosting consent to still be on.
+        if (b.active === true && (await store.hotspot(hm[1]!, p.cid)) && !(await hostingAllowed(p.cid))) throw new HttpError(403, HOSTING_OFF);
         const h = await store.updateHotspot(hm[1]!, p.cid, {
           name: b.name == null ? undefined : text(b.name, 60, "name"),
           ssid: b.ssid == null ? undefined : ssidText(b.ssid),
           // A line for guests on the hotspot's page and sign; "" removes it.
           note: b.note == null ? undefined : String(b.note).trim() === "" ? "" : text(String(b.note).trim(), 140, "note"),
-          active: b.active == null ? undefined : Boolean(b.active),
+          active: b.active ?? undefined,
           // A pause is a moment up to a week ahead; null ends it.
           pausedUntil: b.pausedUntil === undefined ? undefined : b.pausedUntil === null ? null : Math.round(num(b.pausedUntil, now(), now() + 7 * 86_400_000, "pausedUntil")),
           limits: limitsPatch(b.limits),
