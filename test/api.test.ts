@@ -504,3 +504,30 @@ test("a flood of invented sessions can't grow the problem-report table past the 
   assert.equal(Number(count?.n), 25);
   assert.equal(Number(seen?.n), 25, "tokens stop being kept once the cap is reached");
 });
+
+test("a hotspot can't be started again after hosting consent is withdrawn", async () => {
+  const a = await boot();
+  const as = "cid_withdraw";
+  const consent = (choices: Record<string, unknown>) => a.call("PUT", "/api/me/consent", { as, body: { choices } });
+  await consent({ host_bandwidth: true });
+  const h = (await a.call("POST", "/api/me/hotspots", { as, body: { name: "Flat", kind: "home", lat: 51.5, lng: -0.12 } })).json.hotspot;
+  const patch = (body: unknown) => a.call("PATCH", `/api/me/hotspots/${h.id}`, { as, body });
+
+  for (const active of ["false", "true", 1, 0]) assert.equal((await patch({ active })).status, 400, `active: ${JSON.stringify(active)}`);
+  assert.equal((await a.call("GET", "/api/me/hotspots", { as })).json.hotspots[0].active, false);
+
+  assert.equal((await patch({ active: true })).status, 200);
+  // A refused request changes nothing: consent stays on and the hotspot keeps sharing.
+  assert.equal((await consent({ host_bandwidth: false, nonsense: true })).status, 400);
+  assert.equal((await a.call("GET", "/api/me", { as })).json.consent.host_bandwidth.granted, true);
+
+  await consent({ host_bandwidth: false });
+  assert.equal((await patch({ active: true })).status, 403);
+  assert.equal((await a.call("GET", "/api/me/hotspots", { as })).json.hotspots[0].active, false);
+  assert.equal((await patch({ active: false })).status, 200, "stopping never needs consent");
+  assert.equal((await patch({ name: "Flat 2" })).status, 200);
+
+  await consent({ host_bandwidth: true });
+  assert.equal((await patch({ active: true })).json.hotspot.active, true);
+  a.close();
+});

@@ -790,6 +790,16 @@
               }
             }
           },
+          "403": {
+            "description": "Starting a hotspot needs the host_bandwidth consent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Error",
             "content": {
