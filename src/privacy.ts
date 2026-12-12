@@ -65,10 +65,14 @@ export function suppress<T extends Group<unknown>>(groups: readonly T[], min = M
   return { rows, suppressed: groups.length - rows.length };
 }
 
-/** Median of a numeric list; reports use medians and p90s, never individual samples. */
-export function percentile(values: number[], p: number): number | null {
-  if (!values.length) return null;
-  const s = [...values].sort((a, b) => a - b);
+/**
+ * Nearest-rank percentile of a numeric list; reports use medians and p90s, never individual samples.
+ * Non-finite samples (NaN, Infinity) are ignored so one bad row can't poison a report; p must be 0..100.
+ */
+export function percentile(values: readonly number[], p: number): number | null {
+  if (!Number.isFinite(p) || p < 0 || p > 100) throw new RangeError("percentile p must be 0..100");
+  const s = values.filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
+  if (!s.length) return null;
   const i = Math.min(s.length - 1, Math.max(0, Math.ceil((p / 100) * s.length) - 1));
   return s[i]!;
 }
