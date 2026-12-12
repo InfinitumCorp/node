@@ -31,9 +31,18 @@ export const INFO_PURPOSE = { note: "hotspot_note", license: "buyer_license" } a
 const cache = new Map<string, Uint8Array | null>();
 
 export function decodeMaster(raw: string): Uint8Array {
-  const key = raw.trim().startsWith("0x") || /^[0-9a-fA-F]{128}$/.test(raw.trim())
-    ? Uint8Array.from((raw.trim().replace(/^0x/i, "").match(/../g) ?? []).map((h) => Number.parseInt(h, 16)))
-    : Uint8Array.from(atob(raw.trim()), (c) => c.charCodeAt(0));
+  const s = raw.trim();
+  let key: Uint8Array;
+  if (/^(?:0x)?[0-9a-f]{128}$/i.test(s)) {
+    // Hex only when the whole value is (optionally 0x-prefixed) 128 hex digits. A base64 key may
+    // itself start with "0x"/"0X" (about 1 in 2048 random keys); treating every 0x prefix as hex
+    // misparsed those (non-hex pairs became NaN -> 0) and silently fell back to plaintext.
+    key = Uint8Array.from(s.replace(/^0x/i, "").match(/../g)!, (h) => Number.parseInt(h, 16));
+  } else {
+    let bin: string;
+    try { bin = atob(s); } catch { throw new Error("INF512_MASTER_KEY is neither 128 hex chars nor valid base64"); }
+    key = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  }
   if (key.length !== MASTER_LEN) throw new Error(`INF512_MASTER_KEY must be ${MASTER_LEN} bytes (hex or base64), got ${key.length}`);
   return key;
 }
@@ -84,12 +93,12 @@ export async function openField(
   opts: { strict?: boolean } = {},
 ): Promise<string> {
   // Stored values are base64url; "SU5GNQ" is the "INF5" magic. Anything else is legacy/plaintext.
-  const bytes = looksLikeEnvelope(stored) ? fromB64url(stored) : null;
-  if (!bytes) return stored;
+  if (!looksLikeEnvelope(stored)) return stored;
   const m = master(env);
   if (!m) return stored;
   try {
-    return dec.decode(await openGcm(m, infoString(purpose, id), bytes));
+    // A truncated envelope can be invalid base64 (length % 4 == 1): handled like any damaged envelope.
+    return dec.decode(await openGcm(m, infoString(purpose, id), fromB64url(stored)));
   } catch (e) {
     if (opts.strict) throw new Error(`${purpose}/${id}: cannot open envelope (${e instanceof Error ? e.message : e})`);
     console.warn(`inf512: cannot open ${purpose} of "${id}" with the configured key; returning stored bytes.`);
@@ -99,8 +108,12 @@ export async function openField(
 
 const infoString = (purpose: string, id: string) => `inf512-v1|${PRODUCT}|${purpose}|${id}`;
 
-const toB64url = (b: Uint8Array) =>
-  btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const toB64url = (b: Uint8Array) => {
+  // Chunked: spreading a large array into fromCharCode overflows the argument stack (~100k+ bytes).
+  let bin = "";
+  for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+};
 const fromB64url = (s: string): Uint8Array => {
   const b64 = s.replace(/-/g, "+").replace(/_/g, "/");
   return Uint8Array.from(atob(b64 + "=".repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0));
