@@ -14,9 +14,21 @@ const TYPES: Record<string, string> = {
   ".json": "application/json", ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".png": "image/png",
 };
 
+/** Hard cap on any request body the local server will buffer; the API's own per-route caps are far lower. */
+export const MAX_REQUEST_BYTES = 1_048_576;
+
+class TooLarge extends Error {}
+
 async function toRequest(req: IncomingMessage): Promise<Request> {
+  const declared = Number(req.headers["content-length"] ?? "");
+  if (Number.isFinite(declared) && declared > MAX_REQUEST_BYTES) throw new TooLarge();
   const chunks: Buffer[] = [];
-  for await (const c of req) chunks.push(c as Buffer);
+  let size = 0;
+  for await (const c of req) {
+    size += (c as Buffer).length;
+    if (size > MAX_REQUEST_BYTES) throw new TooLarge(); // stop buffering mid-stream
+    chunks.push(c as Buffer);
+  }
   const headers = new Headers();
   for (const [k, v] of Object.entries(req.headers)) if (typeof v === "string") headers.set(k, v);
   const hasBody = req.method !== "GET" && req.method !== "HEAD" && chunks.length > 0;
@@ -59,6 +71,12 @@ export function createNodeHandler(opts: Partial<Options> = {}) {
       }
       await serveStatic(res, new URL(req.url ?? "/", "http://localhost").pathname);
     } catch (e) {
+      if (e instanceof TooLarge) {
+        if (!res.headersSent) res.writeHead(413, { "content-type": "application/json", connection: "close" });
+        res.end(JSON.stringify({ error: "Request too large." }));
+        req.resume(); // drain/discard whatever is still arriving; the socket closes after the reply
+        return;
+      }
       console.error("node: unexpected error", e instanceof Error ? e.message : e);
       if (!res.headersSent) res.writeHead(500, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: "Something went wrong." }));

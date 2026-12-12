@@ -77,9 +77,32 @@ class HttpError extends Error {
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 
+/** Read at most `max` bytes of the body; stop reading (and 413) as soon as it is exceeded. */
+async function readCapped(req: Request, max: number): Promise<string> {
+  const declared = Number(req.headers.get("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > max) throw new HttpError(413, "Request too large.");
+  if (!req.body) return "";
+  const reader = req.body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => {});
+      throw new HttpError(413, "Request too large.");
+    }
+    parts.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) { all.set(p, at); at += p.byteLength; }
+  return new TextDecoder().decode(all);
+}
+
 async function body(req: Request, max = 16_384): Promise<Record<string, unknown>> {
-  const text = await req.text();
-  if (text.length > max) throw new HttpError(413, "Request too large.");
+  const text = await readCapped(req, max);
   if (!text) return {};
   try {
     const v = JSON.parse(text);
