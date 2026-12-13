@@ -1,6 +1,6 @@
 import { CidUnavailable, cidIssuer, createCidVerifier, type CidVerifier } from "./cid.ts";
 import { JURISDICTIONS, POLICY_VERSION, PURPOSES, currentConsent, isPurpose, jurisdiction } from "./consent.ts";
-import { AREA, firstOfLastDays, geohash, hourOf, lastDaysWindow } from "./privacy.ts";
+import { AREA, firstOfLastDays, geohashNeighbourhood, hourOf, lastDaysWindow } from "./privacy.ts";
 import { HOTSPOT_KINDS, PROBLEMS, type HostLimits, type HotspotKind, type Problem, type Store } from "./store.ts";
 
 /**
@@ -245,14 +245,10 @@ export function createApp(opts: Options) {
     if (path === "/api/hotspots" && m === "GET") {
       const lat = num(url.searchParams.get("lat"), -90, 90, "lat");
       const lng = num(url.searchParams.get("lng"), -180, 180, "lng");
-      // The ~4.9 km cell the point is in plus its neighbours, found by sampling around it.
-      const cells = new Set<string>();
-      for (const dl of [-0.04, 0, 0.04]) for (const dg of [-0.05, 0, 0.05]) {
-        const la = Math.max(-90, Math.min(90, lat + dl)), lo = ((lng + dg + 540) % 360) - 180;
-        cells.add(geohash(la, lo, 5));
-      }
+      // The ~4.9 km cell the point is in plus its neighbours.
+      const cells = geohashNeighbourhood(lat, lng);
       // Only what a guest needs: never the host's limits, pause, owner or update time.
-      const hotspots = (await store.nearby([...cells], now())).map((h) => ({
+      const hotspots = (await store.nearby(cells, now())).map((h) => ({
         id: h.id, name: h.name, kind: h.kind, ssid: h.ssid, lat: h.lat, lng: h.lng, verified: h.verified, note: h.note,
         hours: [...(h.limits.hours ?? [])].sort((a, b) => a - b), distanceKm: Math.round(km(lat, lng, h.lat, h.lng) * 10) / 10,
       }))
