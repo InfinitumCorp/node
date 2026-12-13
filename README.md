@@ -69,7 +69,7 @@ The CSP is set in two places that must match: `src/app.ts` (API and local server
 
 **Languages.** English and Russian (`web/i18n.js`); Russian is the default through the Russian mirror and for Russian-language browsers, and there's a switch in the footer. A test fails if any shown text lacks a translation.
 
-**Your data.** "Download my data" gives a JSON copy of everything Nøde holds about a person (`GET /api/me/export`); "Delete my Nøde data" erases it. "Your choices over time" lists every consent choice with its date.
+**Your data.** "Download my data" gives a JSON copy of everything Nøde holds about a person (`GET /api/me/export`), including every day of router history still stored; "Delete my Nøde data" erases it. "Your choices over time" lists every consent choice with its date.
 
 **Sign-in.** Cumulus ID only (“Sign in with Cumulus ID” / “Create a Cumulus ID”), via the shared Cumulus bar. Browsing hotspots needs no account.
 
