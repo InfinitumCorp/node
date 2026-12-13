@@ -9,6 +9,8 @@ Defined products, not a feed. Each is a separate licensed API. Potential markets
 | Consumer research | — | Brands, research firms | Answers to surveys people choose to take, each naming its sponsor | Consent purpose only |
 | Campaign measurement | — | Advertisers, venues | Aggregated exposure/conversion | Consent purpose only |
 
+Speed figures, in buyer reports and on the host's own card, count each session once (its own median and success share), so one busy guest can't set them. A speed or latency figure that fewer than 10 sessions measured is `null`, even in a large enough group.
+
 Every response states `minGroup` and how many groups were `suppressed`. Keys are sent in `x-node-buyer-key`; only their SHA-256 is stored. Requests are logged with the buyer, query and row counts.
 
 ## Flow

@@ -130,6 +130,13 @@ const ssidText = (v: unknown): string => {
   return s;
 };
 
+// Guests see the note, so only real text is stored: String() would turn an object into "[object Object]".
+const noteText = (v: unknown): string => {
+  if (typeof v !== "string") throw new HttpError(400, "note must be text.");
+  const s = v.trim();
+  return s === "" ? "" : text(s, 140, "note");
+};
+
 export function limitsPatch(v: unknown): Partial<HostLimits> {
   if (v == null) return {};
   if (typeof v !== "object") throw new HttpError(400, "limits must be an object.");
@@ -365,18 +372,19 @@ export function createApp(opts: Options) {
       if (path === "/api/me/consent" && m === "PUT") {
         const b = await body(req);
         const code = b.jurisdiction == null ? undefined : jurisdiction(String(b.jurisdiction)).code;
-        const acct = await store.ensureAccount(p.cid, code, now());
         const choices = (b.choices ?? {}) as Record<string, unknown>;
-        if (typeof choices !== "object") throw new HttpError(400, "choices must be an object.");
-        const j = jurisdiction(acct.jurisdiction);
-        const current = currentConsent(await store.ledger(p.cid), j);
-        // All choices are checked before any is recorded, so a refused request changes nothing.
+        if (typeof choices !== "object" || Array.isArray(choices)) throw new HttpError(400, "choices must be an object.");
+        // The whole request is checked before anything is written, so a refused one changes nothing. That includes
+        // the jurisdiction, which decides what is on by default.
         const changes = Object.entries(choices).flatMap(([k, v]) => {
           if (!isPurpose(k)) throw new HttpError(400, `Unknown purpose ${k}.`);
           if (PURPOSES.find((x) => x.id === k)!.necessary) return [];
           if (typeof v !== "boolean") throw new HttpError(400, `${k} must be true or false.`);
           return [[k, v] as const];
         });
+        const acct = await store.ensureAccount(p.cid, code, now());
+        const j = jurisdiction(acct.jurisdiction);
+        const current = currentConsent(await store.ledger(p.cid), j);
         for (const [k, v] of changes) {
           if (current[k].source !== "choice" || current[k].granted !== v) await store.record(p.cid, k, v, POLICY_VERSION, now());
         }
@@ -422,7 +430,7 @@ export function createApp(opts: Options) {
           name: b.name == null ? undefined : text(b.name, 60, "name"),
           ssid: b.ssid == null ? undefined : ssidText(b.ssid),
           // A line for guests on the hotspot's page and sign; "" removes it.
-          note: b.note == null ? undefined : String(b.note).trim() === "" ? "" : text(String(b.note).trim(), 140, "note"),
+          note: b.note == null ? undefined : noteText(b.note),
           active: b.active ?? undefined,
           // A pause is a moment up to a week ahead; null ends it.
           pausedUntil: b.pausedUntil === undefined ? undefined : b.pausedUntil === null ? null : Math.round(num(b.pausedUntil, now(), now() + 7 * 86_400_000, "pausedUntil")),

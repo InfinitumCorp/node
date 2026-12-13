@@ -1,6 +1,6 @@
 import type { LedgerEntry, Purpose } from "./consent.ts";
 import { INFO_PURPOSE, openField, sealField } from "./crypt.ts";
-import { MIN_GROUP, firstOfLastDays, geohash, geohashCenter, hourOf, percentile, roundCount, suppress } from "./privacy.ts";
+import { MIN_GROUP, firstOfLastDays, geohash, geohashCenter, hourOf, roundCount, speedFigures, suppress, type SpeedSample } from "./privacy.ts";
 import { SCHEMA, type Sql } from "./sql.ts";
 
 /**
@@ -91,6 +91,8 @@ export const PROBLEM_DAILY_CAP = 25;
 export const PROBLEM_FLOOR = 2;
 /** Anonymous measurements are kept this long, a little over the longest report (92 days), then deleted. */
 export const ANALYTICS_RETENTION_MS = 100 * 86_400_000;
+/** Hosts' own daily history (problem report counts and router-days) is kept this long, then deleted. */
+export const HISTORY_RETENTION_MS = 35 * 86_400_000;
 
 export function openStore(sql: Sql, env: Record<string, unknown> = {}) {
   let lastPrune = -Infinity;
@@ -356,15 +358,36 @@ export function openStore(sql: Sql, env: Record<string, unknown> = {}) {
       await sql.run("UPDATE routers SET last_seen = ?, state = ?, temp_c = ?, used_mb = ? WHERE id = ?",
         now, report.state ?? null, report.tempC ?? null, report.usedMb ?? null, rid);
       if (report.usedMb == null) return;
-      // The router counts guest MB since its own midnight. A smaller figure, or a long silence, starts a new day.
+      // The router counts guest MB since its own midnight and doesn't say which day that is. A new day starts on a
+      // smaller figure, after more than 25 h of silence (the longest local day), or when a row still at 0 MB is a
+      // day old (less half a check-in, so it doesn't drift). Only empty rows end by age: splitting a row with data
+      // in it would count the same guest MB twice.
       const open = await sql.get<{ started_at: number; last_at: number; used_mb: number }>(
         "SELECT started_at, last_at, used_mb FROM router_days WHERE router = ? ORDER BY started_at DESC LIMIT 1", rid);
-      if (open && report.usedMb >= Number(open.used_mb) && now - Number(open.last_at) < 36 * 3_600_000) {
+      const idleDayOver = open && Number(open.used_mb) === 0 && now - Number(open.started_at) >= 24 * 3_600_000 - 150_000;
+      if (open && !idleDayOver && report.usedMb >= Number(open.used_mb) && now - Number(open.last_at) <= 25 * 3_600_000) {
         await sql.run("UPDATE router_days SET last_at = ?, used_mb = ? WHERE router = ? AND started_at = ?", now, report.usedMb, rid, open.started_at);
       } else {
         await sql.run("INSERT INTO router_days (router, started_at, last_at, used_mb) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING", rid, now, now, report.usedMb);
-        await sql.run("DELETE FROM router_days WHERE router = ? AND started_at < ?", rid, now - 35 * 86_400_000);
+        await sql.run("DELETE FROM router_days WHERE router = ? AND started_at < ?", rid, now - HISTORY_RETENTION_MS);
       }
+    },
+
+    // ---- retention ----
+    /**
+     * Deletes everything past its retention period (docs/LEGAL.md). The write paths also prune as they go,
+     * but only for whoever is still sending data; this runs on a schedule so quiet routers and hotspots
+     * don't keep rows forever.
+     */
+    async pruneExpired(now = Date.now()) {
+      await init();
+      const today = now - (now % 86_400_000);
+      await sql.run("DELETE FROM quality_samples WHERE hour < ?", now - ANALYTICS_RETENTION_MS);
+      await sql.run("DELETE FROM venue_sessions WHERE hour < ?", now - ANALYTICS_RETENTION_MS);
+      // By the last report, not the first: a day still being reported is never cut.
+      await sql.run("DELETE FROM router_days WHERE last_at < ?", now - HISTORY_RETENTION_MS);
+      await sql.run("DELETE FROM problem_reports WHERE day < ?", today - HISTORY_RETENTION_MS);
+      await sql.run("DELETE FROM problem_seen WHERE day < ?", today);
     },
 
     // ---- analytics (anonymous) ----
@@ -413,7 +436,7 @@ export function openStore(sql: Sql, env: Record<string, unknown> = {}) {
       if (n && Number(n.n) >= PROBLEM_DAILY_CAP) return true;
       await sql.run("INSERT OR IGNORE INTO problem_seen (hotspot, day, token) VALUES (?, ?, ?)", hotspot, day, token);
       await sql.run("INSERT INTO problem_reports (hotspot, day, reason, n) VALUES (?, ?, ?, 1) ON CONFLICT (hotspot, day, reason) DO UPDATE SET n = n + 1", hotspot, day, reason);
-      await sql.run("DELETE FROM problem_reports WHERE day < ?", day - 35 * 86_400_000);
+      await sql.run("DELETE FROM problem_reports WHERE day < ?", day - HISTORY_RETENTION_MS);
       return true;
     },
 
@@ -455,21 +478,16 @@ export function openStore(sql: Sql, env: Record<string, unknown> = {}) {
       await init();
       const rows = await sql.all(`SELECT area, hour, session, down_mbps, up_mbps, latency_ms, ok FROM quality_samples
         WHERE area LIKE ? AND hour >= ? AND hour < ?`, `${area}%`, hourOf(from), to);
-      const groups = new Map<string, { area: string; hour: number; sessions: Set<string>; down: number[]; up: number[]; lat: number[]; ok: number; n: number }>();
+      const groups = new Map<string, { area: string; hour: number; samples: SpeedSample[] }>();
       for (const r of rows) {
         const k = `${r.area}|${r.hour}`;
         let g = groups.get(k);
-        if (!g) groups.set(k, (g = { area: String(r.area), hour: Number(r.hour), sessions: new Set(), down: [], up: [], lat: [], ok: 0, n: 0 }));
-        g.sessions.add(String(r.session));
-        if (r.down_mbps != null) g.down.push(Number(r.down_mbps));
-        if (r.up_mbps != null) g.up.push(Number(r.up_mbps));
-        if (r.latency_ms != null) g.lat.push(Number(r.latency_ms));
-        g.ok += Number(r.ok); g.n++;
+        if (!g) groups.set(k, (g = { area: String(r.area), hour: Number(r.hour), samples: [] }));
+        g.samples.push(r as unknown as SpeedSample);
       }
       const all = [...groups.values()].map((g) => ({
-        key: `${g.area}|${g.hour}`, sessions: g.sessions.size, area: g.area, hour: new Date(g.hour).toISOString(),
-        medianDownMbps: percentile(g.down, 50), p90LatencyMs: percentile(g.lat, 90), medianUpMbps: percentile(g.up, 50),
-        successRate: g.n ? Math.round((g.ok / g.n) * 1000) / 1000 : null,
+        key: `${g.area}|${g.hour}`, sessions: new Set(g.samples.map((s) => String(s.session))).size,
+        area: g.area, hour: new Date(g.hour).toISOString(), ...speedFigures(g.samples),
       }));
       const { rows: kept, suppressed } = suppress(all);
       return { rows: kept.map(({ key: _k, sessions, ...r }) => ({ ...r, sessions: roundCount(sessions) })), suppressed };
@@ -485,13 +503,8 @@ export function openStore(sql: Sql, env: Record<string, unknown> = {}) {
       const rows = await sql.all("SELECT session, down_mbps, latency_ms, ok FROM quality_samples WHERE hotspot = ? AND hour >= ? AND hour < ?", hotspot, hourOf(from), to);
       const sessions = new Set(rows.map((r) => String(r.session))).size;
       if (sessions < MIN_GROUP) return { enough: false as const, minSessions: MIN_GROUP };
-      const down = rows.filter((r) => r.down_mbps != null).map((r) => Number(r.down_mbps));
-      const lat = rows.filter((r) => r.latency_ms != null).map((r) => Number(r.latency_ms));
-      const ok = rows.reduce((n, r) => n + Number(r.ok), 0);
-      return {
-        enough: true as const, sessions: roundCount(sessions),
-        medianDownMbps: percentile(down, 50), p90LatencyMs: percentile(lat, 90), successRate: Math.round((ok / rows.length) * 1000) / 1000,
-      };
+      const { medianDownMbps, p90LatencyMs, successRate } = speedFigures(rows as unknown as SpeedSample[]);
+      return { enough: true as const, sessions: roundCount(sessions), medianDownMbps, p90LatencyMs, successRate: successRate! };
     },
 
     async venueReport(hotspot: string, from: number, to: number) {
