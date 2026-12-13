@@ -1,10 +1,11 @@
-import { CidUnavailable, cidIssuer, createCidVerifier, presentedToken, type CidVerifier } from "./cid.ts";
+import { CidUnavailable, cidIssuer, createCidVerifier, type CidVerifier } from "./cid.ts";
 import { JURISDICTIONS, POLICY_VERSION, PURPOSES, currentConsent, isPurpose, jurisdiction } from "./consent.ts";
 import { AREA, firstOfLastDays, geohash, hourOf, lastDaysWindow } from "./privacy.ts";
 import { HOTSPOT_KINDS, PROBLEMS, type HostLimits, type HotspotKind, type Problem, type Store } from "./store.ts";
 
 /**
  * Nøde API, on standard Request/Response so it runs on Cloudflare Workers and on Node.
+ * (CID), router and buyer credentials travel in request headers only, never in a URL.
  *
  *   GET  /healthz
  *   GET  /api/config                      public settings for the web app
@@ -188,8 +189,9 @@ export function createApp(opts: Options) {
   const now = opts.now ?? (() => Date.now());
   const str = (k: string) => (typeof env[k] === "string" ? (env[k] as string) : "");
 
-  async function person(req: Request, url: URL) {
-    const token = presentedToken(req.headers.get("authorization"), url);
+  async function person(req: Request) {
+    // The Authorization header only: a token in a URL would end up in request logs and browser history.
+    const token = /^Bearer\s+(.+)$/i.exec(req.headers.get("authorization") ?? "")?.[1]?.trim();
     if (!token) throw new HttpError(401, "Sign in with Cumulus ID.");
     let profile;
     try {
@@ -357,7 +359,7 @@ export function createApp(opts: Options) {
     }
 
     if (path === "/api/me" || path.startsWith("/api/me/")) {
-      const p = await person(req, url);
+      const p = await person(req);
       if (path === "/api/me" && m === "GET") {
         const acct = await store.ensureAccount(p.cid, undefined, now());
         const j = jurisdiction(acct.jurisdiction);

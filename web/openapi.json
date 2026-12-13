@@ -19,7 +19,7 @@
       "cumulusId": {
         "type": "http",
         "scheme": "bearer",
-        "description": "Cumulus ID access token (client `node`)."
+        "description": "Cumulus ID access token (client `node`). Header only, never in a URL."
       },
       "routerKey": {
         "type": "http",
