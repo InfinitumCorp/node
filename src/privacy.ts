@@ -55,6 +55,15 @@ export const AREA = /^[0-9bcdefghjkmnpqrstuvwxyz]{1,5}$/;
 /** Truncate a timestamp to the start of its hour (UTC). */
 export const hourOf = (ms: number): number => Math.floor(ms / 3_600_000) * 3_600_000;
 
+/**
+ * A host's "last N days" window as whole hours: [from, to) where `to` is the end of the current hour,
+ * so the hour in progress is included and exactly N*24 hourly buckets are covered (no extra partial hour at the start).
+ */
+export function lastDaysWindow(now: number, days = 7): { from: number; to: number } {
+  const to = hourOf(now) + 3_600_000;
+  return { from: to - days * 86_400_000, to };
+}
+
 export const roundCount = (n: number): number => Math.round(n / 5) * 5;
 
 export interface Group<T> { key: T; sessions: number }

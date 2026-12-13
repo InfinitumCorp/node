@@ -475,11 +475,12 @@ export function openStore(sql: Sql, env: Record<string, unknown> = {}) {
 
     /**
      * A host's view of their own hotspot: guests' measured speed over a period, as one group.
+     * Like every report here, the period is the hourly buckets in [hourOf(from), to).
      * Under MIN_GROUP sessions nothing is shown, the same rule as the licensed reports.
      */
     async hotspotQuality(hotspot: string, from: number, to: number) {
       await init();
-      const rows = await sql.all("SELECT session, down_mbps, latency_ms, ok FROM quality_samples WHERE hotspot = ? AND hour >= ? AND hour <= ?", hotspot, hourOf(from), to);
+      const rows = await sql.all("SELECT session, down_mbps, latency_ms, ok FROM quality_samples WHERE hotspot = ? AND hour >= ? AND hour < ?", hotspot, hourOf(from), to);
       const sessions = new Set(rows.map((r) => String(r.session))).size;
       if (sessions < MIN_GROUP) return { enough: false as const, minSessions: MIN_GROUP };
       const down = rows.filter((r) => r.down_mbps != null).map((r) => Number(r.down_mbps));

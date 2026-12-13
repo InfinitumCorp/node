@@ -1,6 +1,6 @@
 import { CidUnavailable, cidIssuer, createCidVerifier, presentedToken, type CidVerifier } from "./cid.ts";
 import { JURISDICTIONS, POLICY_VERSION, PURPOSES, currentConsent, isPurpose, jurisdiction } from "./consent.ts";
-import { AREA, geohash } from "./privacy.ts";
+import { AREA, geohash, lastDaysWindow } from "./privacy.ts";
 import { HOTSPOT_KINDS, PROBLEMS, type HostLimits, type HotspotKind, type Problem, type Store } from "./store.ts";
 
 /**
@@ -304,6 +304,7 @@ export function createApp(opts: Options) {
       const hotspot = text(url.searchParams.get("hotspot"), 64, "hotspot");
       const to = time(url.searchParams.get("to"), now());
       const from = time(url.searchParams.get("from"), to - 7 * 86_400_000);
+      if (to - from > 92 * 86_400_000 || to <= from) throw new HttpError(400, "A report covers up to 92 days.");
       const r = await store.venueReport(hotspot, from, to);
       await store.logReport(b.name, "venue_activity", url.search, r.rows.length, r.suppressed, now());
       return json(200, { product: "venue_activity", license: b.license, minGroup: 10, ...r });
@@ -402,8 +403,8 @@ export function createApp(opts: Options) {
       const qm = /^\/api\/me\/hotspots\/(hs_[A-Za-z0-9_-]{6,20})\/quality$/.exec(path);
       if (qm && m === "GET") {
         if (!(await store.hotspot(qm[1]!, p.cid))) throw new HttpError(404, "No such hotspot.");
-        const to = now();
-        return json(200, { days: 7, ...(await store.hotspotQuality(qm[1]!, to - 7 * 86_400_000, to)) });
+        const { from, to } = lastDaysWindow(now());
+        return json(200, { days: 7, ...(await store.hotspotQuality(qm[1]!, from, to)) });
       }
       const pm = /^\/api\/me\/hotspots\/(hs_[A-Za-z0-9_-]{6,20})\/problems$/.exec(path);
       if (pm && m === "GET") {
@@ -436,8 +437,8 @@ export function createApp(opts: Options) {
       }
       if (hm && hm[2] && m === "GET") {
         if (!(await store.hotspot(hm[1]!, p.cid))) throw new HttpError(404, "No such hotspot.");
-        const to = now();
-        return json(200, await store.venueReport(hm[1]!, to - 7 * 86_400_000, to));
+        const { from, to } = lastDaysWindow(now());
+        return json(200, await store.venueReport(hm[1]!, from, to));
       }
       const rm = /^\/api\/me\/hotspots\/(hs_[A-Za-z0-9_-]{6,20})\/routers(?:\/(rt_[A-Za-z0-9_-]{6,20}))?$/.exec(path);
       if (rm) {
