@@ -358,10 +358,14 @@ export function openStore(sql: Sql, env: Record<string, unknown> = {}) {
       await sql.run("UPDATE routers SET last_seen = ?, state = ?, temp_c = ?, used_mb = ? WHERE id = ?",
         now, report.state ?? null, report.tempC ?? null, report.usedMb ?? null, rid);
       if (report.usedMb == null) return;
-      // The router counts guest MB since its own midnight. A smaller figure, or a long silence, starts a new day.
+      // The router counts guest MB since its own midnight and doesn't say which day that is. A new day starts on a
+      // smaller figure, after more than 25 h of silence (the longest local day), or when a row still at 0 MB is a
+      // day old (less half a check-in, so it doesn't drift). Only empty rows end by age: splitting a row with data
+      // in it would count the same guest MB twice.
       const open = await sql.get<{ started_at: number; last_at: number; used_mb: number }>(
         "SELECT started_at, last_at, used_mb FROM router_days WHERE router = ? ORDER BY started_at DESC LIMIT 1", rid);
-      if (open && report.usedMb >= Number(open.used_mb) && now - Number(open.last_at) < 36 * 3_600_000) {
+      const idleDayOver = open && Number(open.used_mb) === 0 && now - Number(open.started_at) >= 24 * 3_600_000 - 150_000;
+      if (open && !idleDayOver && report.usedMb >= Number(open.used_mb) && now - Number(open.last_at) <= 25 * 3_600_000) {
         await sql.run("UPDATE router_days SET last_at = ?, used_mb = ? WHERE router = ? AND started_at = ?", now, report.usedMb, rid, open.started_at);
       } else {
         await sql.run("INSERT INTO router_days (router, started_at, last_at, used_mb) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING", rid, now, now, report.usedMb);
