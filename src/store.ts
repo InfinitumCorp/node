@@ -91,6 +91,8 @@ export const PROBLEM_DAILY_CAP = 25;
 export const PROBLEM_FLOOR = 2;
 /** Anonymous measurements are kept this long, a little over the longest report (92 days), then deleted. */
 export const ANALYTICS_RETENTION_MS = 100 * 86_400_000;
+/** Hosts' own daily history (problem report counts and router-days) is kept this long, then deleted. */
+export const HISTORY_RETENTION_MS = 35 * 86_400_000;
 
 export function openStore(sql: Sql, env: Record<string, unknown> = {}) {
   let lastPrune = -Infinity;
@@ -363,8 +365,25 @@ export function openStore(sql: Sql, env: Record<string, unknown> = {}) {
         await sql.run("UPDATE router_days SET last_at = ?, used_mb = ? WHERE router = ? AND started_at = ?", now, report.usedMb, rid, open.started_at);
       } else {
         await sql.run("INSERT INTO router_days (router, started_at, last_at, used_mb) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING", rid, now, now, report.usedMb);
-        await sql.run("DELETE FROM router_days WHERE router = ? AND started_at < ?", rid, now - 35 * 86_400_000);
+        await sql.run("DELETE FROM router_days WHERE router = ? AND started_at < ?", rid, now - HISTORY_RETENTION_MS);
       }
+    },
+
+    // ---- retention ----
+    /**
+     * Deletes everything past its retention period (docs/LEGAL.md). The write paths also prune as they go,
+     * but only for whoever is still sending data; this runs on a schedule so quiet routers and hotspots
+     * don't keep rows forever.
+     */
+    async pruneExpired(now = Date.now()) {
+      await init();
+      const today = now - (now % 86_400_000);
+      await sql.run("DELETE FROM quality_samples WHERE hour < ?", now - ANALYTICS_RETENTION_MS);
+      await sql.run("DELETE FROM venue_sessions WHERE hour < ?", now - ANALYTICS_RETENTION_MS);
+      // By the last report, not the first: a day still being reported is never cut.
+      await sql.run("DELETE FROM router_days WHERE last_at < ?", now - HISTORY_RETENTION_MS);
+      await sql.run("DELETE FROM problem_reports WHERE day < ?", today - HISTORY_RETENTION_MS);
+      await sql.run("DELETE FROM problem_seen WHERE day < ?", today);
     },
 
     // ---- analytics (anonymous) ----
@@ -413,7 +432,7 @@ export function openStore(sql: Sql, env: Record<string, unknown> = {}) {
       if (n && Number(n.n) >= PROBLEM_DAILY_CAP) return true;
       await sql.run("INSERT OR IGNORE INTO problem_seen (hotspot, day, token) VALUES (?, ?, ?)", hotspot, day, token);
       await sql.run("INSERT INTO problem_reports (hotspot, day, reason, n) VALUES (?, ?, ?, 1) ON CONFLICT (hotspot, day, reason) DO UPDATE SET n = n + 1", hotspot, day, reason);
-      await sql.run("DELETE FROM problem_reports WHERE day < ?", day - 35 * 86_400_000);
+      await sql.run("DELETE FROM problem_reports WHERE day < ?", day - HISTORY_RETENTION_MS);
       return true;
     },
 

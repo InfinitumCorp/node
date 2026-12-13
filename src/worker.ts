@@ -4,7 +4,7 @@
 import { createApp } from "./app.ts";
 import { d1, type D1Like } from "./sql.ts";
 import { openStore, type Store } from "./store.ts";
-import { sweepUnconsentedHotspots } from "./sweep.ts";
+import { pruneExpiredSafely, sweepUnconsentedHotspots } from "./sweep.ts";
 
 interface Env {
   DB: D1Like;
@@ -47,8 +47,9 @@ export default {
     const r = await cached.handle(req);
     return r ?? env.ASSETS.fetch(req);
   },
-  /** Cron trigger (wrangler.jsonc "triggers.crons", daily): run the consent sweep. */
+  /** Cron trigger (wrangler.jsonc "triggers.crons", daily): consent sweep and retention pruning. */
   async scheduled(_event: unknown, env: Env, ctx: Ctx): Promise<void> {
-    ctx.waitUntil(sweep(openStore(d1(env.DB), env as unknown as Record<string, unknown>)));
+    const store = openStore(d1(env.DB), env as unknown as Record<string, unknown>);
+    ctx.waitUntil(Promise.all([sweep(store), pruneExpiredSafely(store)]));
   },
 };

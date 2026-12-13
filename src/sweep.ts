@@ -14,6 +14,15 @@ export interface SweepResult {
   hotspots: number;
 }
 
+/** Scheduled retention pruning (store.pruneExpired). Never throws, so it can't stop a server or a cron run. */
+export async function pruneExpiredSafely(store: Store, now = Date.now()): Promise<void> {
+  try {
+    await store.pruneExpired(now);
+  } catch (e) {
+    console.error("node: retention pruning failed", e instanceof Error ? e.message : e);
+  }
+}
+
 export async function sweepUnconsentedHotspots(store: Store, now = Date.now()): Promise<SweepResult> {
   const res: SweepResult = { checked: 0, owners: 0, hotspots: 0 };
   for (const o of await store.activeHostingOwners()) {
