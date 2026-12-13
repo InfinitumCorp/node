@@ -1,6 +1,6 @@
 import type { LedgerEntry, Purpose } from "./consent.ts";
 import { INFO_PURPOSE, openField, sealField } from "./crypt.ts";
-import { MIN_GROUP, geohash, geohashCenter, hourOf, percentile, roundCount, suppress } from "./privacy.ts";
+import { MIN_GROUP, firstOfLastDays, geohash, geohashCenter, hourOf, percentile, roundCount, suppress } from "./privacy.ts";
 import { SCHEMA, type Sql } from "./sql.ts";
 
 /**
@@ -254,7 +254,7 @@ export function openStore(sql: Sql, env: Record<string, unknown> = {}) {
       const live = await sql.get<{ n: number }>(
         "SELECT COUNT(*) AS n FROM routers WHERE owner = ? AND last_seen >= ? AND state = 'sharing'", owner, now - ROUTER_LIVE_MS);
       let problems = 0;
-      for (const h of hs) for (const n of Object.values(await store.hotspotProblems(h.id, since))) problems += n;
+      for (const h of hs) for (const n of Object.values(await store.hotspotProblems(h.id, firstOfLastDays(now)))) problems += n;
       return {
         days: 7, hotspots: hs.length,
         sharing: hs.filter((h) => h.active && !(h.pausedUntil && h.pausedUntil > now)).length,
