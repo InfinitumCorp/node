@@ -130,6 +130,13 @@ const ssidText = (v: unknown): string => {
   return s;
 };
 
+// Guests see the note, so only real text is stored: String() would turn an object into "[object Object]".
+const noteText = (v: unknown): string => {
+  if (typeof v !== "string") throw new HttpError(400, "note must be text.");
+  const s = v.trim();
+  return s === "" ? "" : text(s, 140, "note");
+};
+
 export function limitsPatch(v: unknown): Partial<HostLimits> {
   if (v == null) return {};
   if (typeof v !== "object") throw new HttpError(400, "limits must be an object.");
@@ -422,7 +429,7 @@ export function createApp(opts: Options) {
           name: b.name == null ? undefined : text(b.name, 60, "name"),
           ssid: b.ssid == null ? undefined : ssidText(b.ssid),
           // A line for guests on the hotspot's page and sign; "" removes it.
-          note: b.note == null ? undefined : String(b.note).trim() === "" ? "" : text(String(b.note).trim(), 140, "note"),
+          note: b.note == null ? undefined : noteText(b.note),
           active: b.active ?? undefined,
           // A pause is a moment up to a week ahead; null ends it.
           pausedUntil: b.pausedUntil === undefined ? undefined : b.pausedUntil === null ? null : Math.round(num(b.pausedUntil, now(), now() + 7 * 86_400_000, "pausedUntil")),
