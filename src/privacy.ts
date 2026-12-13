@@ -64,6 +64,12 @@ export function lastDaysWindow(now: number, days = 7): { from: number; to: numbe
   return { from: to - days * 86_400_000, to };
 }
 
+/**
+ * Start of the earliest UTC day in a host's "last N days" of per-day counts: today and the N-1 days before it.
+ * (now - N days, rounded down to a day, would take in N+1 days.)
+ */
+export const firstOfLastDays = (now: number, days = 7): number => now - (now % 86_400_000) - (days - 1) * 86_400_000;
+
 export const roundCount = (n: number): number => Math.round(n / 5) * 5;
 
 export interface Group<T> { key: T; sessions: number }

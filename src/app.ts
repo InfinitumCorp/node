@@ -1,6 +1,6 @@
 import { CidUnavailable, cidIssuer, createCidVerifier, presentedToken, type CidVerifier } from "./cid.ts";
 import { JURISDICTIONS, POLICY_VERSION, PURPOSES, currentConsent, isPurpose, jurisdiction } from "./consent.ts";
-import { AREA, geohash, lastDaysWindow } from "./privacy.ts";
+import { AREA, firstOfLastDays, geohash, lastDaysWindow } from "./privacy.ts";
 import { HOTSPOT_KINDS, PROBLEMS, type HostLimits, type HotspotKind, type Problem, type Store } from "./store.ts";
 
 /**
@@ -409,7 +409,7 @@ export function createApp(opts: Options) {
       const pm = /^\/api\/me\/hotspots\/(hs_[A-Za-z0-9_-]{6,20})\/problems$/.exec(path);
       if (pm && m === "GET") {
         if (!(await store.hotspot(pm[1]!, p.cid))) throw new HttpError(404, "No such hotspot.");
-        return json(200, { days: 7, problems: await store.hotspotProblems(pm[1]!, now() - 7 * 86_400_000) });
+        return json(200, { days: 7, problems: await store.hotspotProblems(pm[1]!, firstOfLastDays(now())) });
       }
       const hm = /^\/api\/me\/hotspots\/(hs_[A-Za-z0-9_-]{6,20})(\/activity)?$/.exec(path);
       if (hm && !hm[2] && m === "PATCH") {

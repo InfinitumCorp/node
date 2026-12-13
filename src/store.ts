@@ -1,6 +1,6 @@
 import type { LedgerEntry, Purpose } from "./consent.ts";
 import { INFO_PURPOSE, openField, sealField } from "./crypt.ts";
-import { MIN_GROUP, geohash, geohashCenter, hourOf, percentile, roundCount, suppress } from "./privacy.ts";
+import { MIN_GROUP, firstOfLastDays, geohash, geohashCenter, hourOf, percentile, roundCount, suppress } from "./privacy.ts";
 import { SCHEMA, type Sql } from "./sql.ts";
 
 /**
@@ -45,7 +45,7 @@ export interface Router {
   tempC: number | null;
   /** Guest data today, MB. The host's own figure; never per guest. */
   usedMb: number | null;
-  /** Up to the last 7 router-days, newest first: when the day's last report came and the MB shared. */
+  /** Router-days, newest first: when the day's last report came and the MB shared. The last 7, or all stored in a data export. */
   days?: { endedAt: number; usedMb: number }[];
 }
 
@@ -189,7 +189,8 @@ export function openStore(sql: Sql, env: Record<string, unknown> = {}) {
       const account = await sql.get("SELECT cid, jurisdiction, created_at FROM accounts WHERE cid = ?", cid);
       const hotspots = await store.myHotspots(cid);
       const routers = [];
-      for (const h of hotspots) routers.push(...await store.routers(h.id, cid));
+      // The app shows a week of each router; the download carries every day still stored.
+      for (const h of hotspots) routers.push(...await store.routers(h.id, cid, -1));
       // Guests' problem reports on these hotspots: only daily counts are kept, never who sent them.
       const problemReports = [];
       for (const h of hotspots) {
@@ -254,7 +255,7 @@ export function openStore(sql: Sql, env: Record<string, unknown> = {}) {
       const live = await sql.get<{ n: number }>(
         "SELECT COUNT(*) AS n FROM routers WHERE owner = ? AND last_seen >= ? AND state = 'sharing'", owner, now - ROUTER_LIVE_MS);
       let problems = 0;
-      for (const h of hs) for (const n of Object.values(await store.hotspotProblems(h.id, since))) problems += n;
+      for (const h of hs) for (const n of Object.values(await store.hotspotProblems(h.id, firstOfLastDays(now)))) problems += n;
       return {
         days: 7, hotspots: hs.length,
         sharing: hs.filter((h) => h.active && !(h.pausedUntil && h.pausedUntil > now)).length,
@@ -322,11 +323,12 @@ export function openStore(sql: Sql, env: Record<string, unknown> = {}) {
         rid, hotspot, owner, name, await sha256(key), now);
       return { router: toRouter((await sql.get("SELECT * FROM routers WHERE id = ?", rid))!), key };
     },
-    async routers(hotspot: string, owner: string): Promise<Router[]> {
+    /** `maxDays` limits each router's history, newest first; -1 = all that is stored. */
+    async routers(hotspot: string, owner: string, maxDays = 7): Promise<Router[]> {
       await init();
       const list = (await sql.all("SELECT * FROM routers WHERE hotspot = ? AND owner = ? ORDER BY created_at", hotspot, owner)).map(toRouter);
       for (const r of list) {
-        r.days = (await sql.all("SELECT last_at, used_mb FROM router_days WHERE router = ? ORDER BY started_at DESC LIMIT 7", r.id))
+        r.days = (await sql.all("SELECT last_at, used_mb FROM router_days WHERE router = ? ORDER BY started_at DESC LIMIT ?", r.id, maxDays))
           .map((d) => ({ endedAt: Number(d.last_at), usedMb: Number(d.used_mb) }));
       }
       return list;
