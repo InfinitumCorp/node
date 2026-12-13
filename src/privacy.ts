@@ -91,3 +91,28 @@ export function percentile(values: readonly number[], p: number): number | null 
   const i = Math.min(s.length - 1, Math.max(0, Math.ceil((p / 100) * s.length) - 1));
   return s[i]!;
 }
+
+export interface SpeedSample { session: unknown; down_mbps?: unknown; up_mbps?: unknown; latency_ms?: unknown; ok: unknown }
+
+/**
+ * The speed figures of one report group. Each session counts once, with its own median and success share,
+ * so a guest who measures often can't set the group's figures. A figure that fewer than MIN_GROUP sessions
+ * measured is null: the group being large enough doesn't make one person's reading publishable.
+ */
+export function speedFigures(samples: readonly SpeedSample[]) {
+  const bySession = new Map<string, SpeedSample[]>();
+  for (const s of samples) {
+    const own = bySession.get(String(s.session));
+    if (own) own.push(s); else bySession.set(String(s.session), [s]);
+  }
+  const sessions = [...bySession.values()];
+  const figure = (column: "down_mbps" | "up_mbps" | "latency_ms", p: number) => {
+    const values = sessions.flatMap((own) => percentile(own.filter((s) => s[column] != null).map((s) => Number(s[column])), 50) ?? []);
+    return values.length < MIN_GROUP ? null : percentile(values, p);
+  };
+  const ok = sessions.reduce((sum, own) => sum + own.reduce((n, s) => n + Number(s.ok), 0) / own.length, 0);
+  return {
+    medianDownMbps: figure("down_mbps", 50), medianUpMbps: figure("up_mbps", 50), p90LatencyMs: figure("latency_ms", 90),
+    successRate: sessions.length ? Math.round((ok / sessions.length) * 1000) / 1000 : null,
+  };
+}
