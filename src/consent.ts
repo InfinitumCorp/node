@@ -68,18 +68,27 @@ export const JURISDICTIONS: readonly Jurisdiction[] = [
 ];
 
 export const jurisdiction = (code: string | null | undefined): Jurisdiction =>
-  JURISDICTIONS.find((j) => j.code === String(code ?? "").toUpperCase()) ?? JURISDICTIONS.find((j) => j.code === "OTHER")!;
+  JURISDICTIONS.find((j) => j.code === String(code ?? "").trim().toUpperCase()) ?? JURISDICTIONS.find((j) => j.code === "OTHER")!;
 
 export const POLICY_VERSION = "2026-11-12";
 
 export interface LedgerEntry { purpose: Purpose; granted: boolean; policy: string; at: number }
 
-/** What each purpose is right now for one person: their latest ledger entry, else the jurisdiction default. */
+/**
+ * What each purpose is right now for one person: their latest ledger entry, else the jurisdiction default.
+ * "Latest" is the highest `at`; on equal `at` the entry later in the ledger (append order) wins.
+ * Entries with a non-finite timestamp or a non-boolean `granted` are damaged and ignored, so they can
+ * never turn a purpose on (a NaN in a sort comparator would otherwise make the winner arbitrary).
+ */
 export function currentConsent(entries: readonly LedgerEntry[], j: Jurisdiction): Record<Purpose, { granted: boolean; source: "choice" | "default" | "necessary" }> {
   const out = {} as Record<Purpose, { granted: boolean; source: "choice" | "default" | "necessary" }>;
   for (const p of PURPOSES) {
     if (p.necessary) { out[p.id] = { granted: true, source: "necessary" }; continue; }
-    const last = [...entries].filter((e) => e.purpose === p.id).sort((a, b) => a.at - b.at).at(-1);
+    let last: LedgerEntry | undefined;
+    for (const e of entries) {
+      if (e.purpose !== p.id || !Number.isFinite(e.at) || typeof e.granted !== "boolean") continue;
+      if (!last || e.at >= last.at) last = e;
+    }
     out[p.id] = last ? { granted: last.granted, source: "choice" } : { granted: j.defaults[p.id] === "opt_out", source: "default" };
   }
   return out;
