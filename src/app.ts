@@ -1,6 +1,6 @@
 import { CidUnavailable, cidIssuer, createCidVerifier, presentedToken, type CidVerifier } from "./cid.ts";
 import { JURISDICTIONS, POLICY_VERSION, PURPOSES, currentConsent, isPurpose, jurisdiction } from "./consent.ts";
-import { AREA, firstOfLastDays, geohash, lastDaysWindow } from "./privacy.ts";
+import { AREA, firstOfLastDays, geohash, hourOf, lastDaysWindow } from "./privacy.ts";
 import { HOTSPOT_KINDS, PROBLEMS, type HostLimits, type HotspotKind, type Problem, type Store } from "./store.ts";
 
 /**
@@ -217,6 +217,12 @@ export function createApp(opts: Options) {
     return b;
   }
 
+  /**
+   * Licensed reports cover finished hours only: the hour in progress changes with every guest, so asking
+   * twice would show what the one who arrived in between did.
+   */
+  const finished = (to: number) => Math.min(to, hourOf(now()));
+
   async function api(req: Request, url: URL): Promise<Response> {
     const path = url.pathname;
     const m = req.method;
@@ -302,7 +308,7 @@ export function createApp(opts: Options) {
       const to = time(url.searchParams.get("to"), now());
       const from = time(url.searchParams.get("from"), to - 7 * 86_400_000);
       if (to - from > 92 * 86_400_000 || to <= from) throw new HttpError(400, "A report covers up to 92 days.");
-      const r = await store.connectivityReport(area, from, to);
+      const r = await store.connectivityReport(area, from, finished(to));
       await store.logReport(b.name, "connectivity", url.search, r.rows.length, r.suppressed, now());
       return json(200, { product: "connectivity", license: b.license, minGroup: 10, ...r });
     }
@@ -312,7 +318,7 @@ export function createApp(opts: Options) {
       const to = time(url.searchParams.get("to"), now());
       const from = time(url.searchParams.get("from"), to - 7 * 86_400_000);
       if (to - from > 92 * 86_400_000 || to <= from) throw new HttpError(400, "A report covers up to 92 days.");
-      const r = await store.venueReport(hotspot, from, to);
+      const r = await store.venueReport(hotspot, from, finished(to));
       await store.logReport(b.name, "venue_activity", url.search, r.rows.length, r.suppressed, now());
       return json(200, { product: "venue_activity", license: b.license, minGroup: 10, ...r });
     }
