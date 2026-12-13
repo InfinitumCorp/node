@@ -133,6 +133,23 @@ export function openStore(sql: Sql, env: Record<string, unknown> = {}) {
       await init();
       await sql.run("INSERT INTO consent_ledger (cid, purpose, granted, policy, at) VALUES (?, ?, ?, ?, ?)", cid, purpose, granted ? 1 : 0, policy, now);
     },
+    /** Owners with at least one active hotspot, with their jurisdiction ("OTHER" if the account row is missing). */
+    async activeHostingOwners(): Promise<{ cid: string; jurisdiction: string }[]> {
+      await init();
+      return (await sql.all(`SELECT DISTINCT h.owner AS cid, a.jurisdiction AS jurisdiction FROM hotspots h
+        LEFT JOIN accounts a ON a.cid = h.owner WHERE h.active = 1 ORDER BY h.owner`))
+        .map((r) => ({ cid: String(r.cid), jurisdiction: r.jurisdiction == null ? "OTHER" : String(r.jurisdiction) }));
+    },
+    /** Turns off every active hotspot of an owner (and clears their pauses). Returns how many were switched off. */
+    async deactivateOwnerHotspots(owner: string, now = Date.now()): Promise<number> {
+      await init();
+      const r = await sql.get<{ n: number }>("SELECT COUNT(*) AS n FROM hotspots WHERE owner = ? AND active = 1", owner);
+      const n = Number(r?.n ?? 0);
+      if (!n) return 0;
+      await sql.run("UPDATE hotspots SET active = 0, updated_at = ? WHERE owner = ? AND active = 1", now, owner);
+      await sql.run("DELETE FROM hotspot_pauses WHERE hotspot IN (SELECT id FROM hotspots WHERE owner = ?)", owner);
+      return n;
+    },
     /** Erase a person: account, ledger and hotspots. Analytics were never linked to them. */
     async forget(cid: string) {
       await init();
