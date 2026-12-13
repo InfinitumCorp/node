@@ -47,7 +47,7 @@ export default {
     const r = await cached.handle(req);
     return r ?? env.ASSETS.fetch(req);
   },
-  /** Cron trigger (optional, configure in wrangler.jsonc "triggers.crons"): run the consent sweep. */
+  /** Cron trigger (wrangler.jsonc "triggers.crons", daily): run the consent sweep. */
   async scheduled(_event: unknown, env: Env, ctx: Ctx): Promise<void> {
     ctx.waitUntil(sweep(openStore(d1(env.DB), env as unknown as Record<string, unknown>)));
   },
