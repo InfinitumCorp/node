@@ -372,18 +372,19 @@ export function createApp(opts: Options) {
       if (path === "/api/me/consent" && m === "PUT") {
         const b = await body(req);
         const code = b.jurisdiction == null ? undefined : jurisdiction(String(b.jurisdiction)).code;
-        const acct = await store.ensureAccount(p.cid, code, now());
         const choices = (b.choices ?? {}) as Record<string, unknown>;
-        if (typeof choices !== "object") throw new HttpError(400, "choices must be an object.");
-        const j = jurisdiction(acct.jurisdiction);
-        const current = currentConsent(await store.ledger(p.cid), j);
-        // All choices are checked before any is recorded, so a refused request changes nothing.
+        if (typeof choices !== "object" || Array.isArray(choices)) throw new HttpError(400, "choices must be an object.");
+        // The whole request is checked before anything is written, so a refused one changes nothing. That includes
+        // the jurisdiction, which decides what is on by default.
         const changes = Object.entries(choices).flatMap(([k, v]) => {
           if (!isPurpose(k)) throw new HttpError(400, `Unknown purpose ${k}.`);
           if (PURPOSES.find((x) => x.id === k)!.necessary) return [];
           if (typeof v !== "boolean") throw new HttpError(400, `${k} must be true or false.`);
           return [[k, v] as const];
         });
+        const acct = await store.ensureAccount(p.cid, code, now());
+        const j = jurisdiction(acct.jurisdiction);
+        const current = currentConsent(await store.ledger(p.cid), j);
         for (const [k, v] of changes) {
           if (current[k].source !== "choice" || current[k].granted !== v) await store.record(p.cid, k, v, POLICY_VERSION, now());
         }
