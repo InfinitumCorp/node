@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { createApp, PAGE_HEADERS, type Options } from "./app.ts";
 import { nodeSqlite } from "./sqlite-node.ts";
 import { openStore } from "./store.ts";
+import { sweepUnconsentedHotspots } from "./sweep.ts";
 
 const WEB = fileURLToPath(new URL("../web/", import.meta.url));
 const TYPES: Record<string, string> = {
@@ -86,5 +87,10 @@ export function createNodeHandler(opts: Partial<Options> = {}) {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const port = Number(process.env.PORT ?? 8080);
-  createServer(createNodeHandler()).listen(port, () => console.log(`Nøde listening on http://localhost:${port}`));
+  const store = openStore(nodeSqlite(process.env.NODE_DB ?? "node.db"), process.env);
+  sweepUnconsentedHotspots(store).then(
+    (r) => r.hotspots && console.warn(`node: switched off ${r.hotspots} hotspot(s) of ${r.owners} host(s) without hosting consent`),
+    (e) => console.error("node: consent sweep failed", e instanceof Error ? e.message : e),
+  );
+  createServer(createNodeHandler({ store })).listen(port, () => console.log(`Nøde listening on http://localhost:${port}`));
 }

@@ -4,6 +4,7 @@
 import { createApp } from "./app.ts";
 import { d1, type D1Like } from "./sql.ts";
 import { openStore, type Store } from "./store.ts";
+import { sweepUnconsentedHotspots } from "./sweep.ts";
 
 interface Env {
   DB: D1Like;
@@ -20,16 +21,34 @@ const limiter = (rl?: RateLimit) => rl && (async (key: string) => (await rl.limi
 
 let cached: { db: D1Like; store: Store; handle: ReturnType<typeof createApp> } | null = null;
 
+interface Ctx { waitUntil(p: Promise<unknown>): void }
+
+/** Switch off hotspots whose owners no longer grant host_bandwidth (see src/sweep.ts). Never throws. */
+async function sweep(store: Store) {
+  try {
+    const r = await sweepUnconsentedHotspots(store);
+    if (r.hotspots) console.warn(`node: switched off ${r.hotspots} hotspot(s) of ${r.owners} host(s) without hosting consent`);
+  } catch (e) {
+    console.error("node: consent sweep failed", e instanceof Error ? e.message : e);
+  }
+}
+
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(req: Request, env: Env, ctx?: Ctx): Promise<Response> {
     if (!cached || cached.db !== env.DB) {
       const store = openStore(d1(env.DB), env as unknown as Record<string, unknown>);
       cached = { db: env.DB, store, handle: createApp({
         store, env: env as unknown as Record<string, unknown>,
         limits: { ip: limiter(env.TELEMETRY_IP), hotspot: limiter(env.TELEMETRY_HOTSPOT), router: limiter(env.ROUTER_LIMIT) },
       }) };
+      // Once per isolate, after the response: a cheap consent check over active hotspots only.
+      ctx?.waitUntil(sweep(cached.store));
     }
     const r = await cached.handle(req);
     return r ?? env.ASSETS.fetch(req);
+  },
+  /** Cron trigger (optional, configure in wrangler.jsonc "triggers.crons"): run the consent sweep. */
+  async scheduled(_event: unknown, env: Env, ctx: Ctx): Promise<void> {
+    ctx.waitUntil(sweep(openStore(d1(env.DB), env as unknown as Record<string, unknown>)));
   },
 };
