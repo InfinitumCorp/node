@@ -90,9 +90,11 @@ export function createHandler(upstream = UPSTREAM, secret = process.env.MIRROR_S
       res.writeHead(413, { "content-type": "application/json", "cache-control": "no-store", connection: "close" });
       return res.end(JSON.stringify({ error: "Request too large." }));
     }
-    let up;
+    let up, payload;
     try {
       up = await fetch(upstream + req.url, { method: req.method, headers: upstreamHeaders(req.headers, clientTag(clientAddress(req.headers, req.socket?.remoteAddress), secret)), body, redirect: "manual", signal: AbortSignal.timeout(timeoutMs) });
+      // The body is read here too: Nøde can stall or drop the connection after the headers.
+      payload = req.method === "HEAD" ? null : Buffer.from(await up.arrayBuffer());
     } catch (e) {
       if (e?.name === "TimeoutError") {
         res.writeHead(504, { "content-type": "application/json", "cache-control": "no-store" });
@@ -106,7 +108,6 @@ export function createHandler(upstream = UPSTREAM, secret = process.env.MIRROR_S
     if (out.location) out.location = rewriteLocation(out.location, publicOrigin, upstream);
     // /api/config differs between the mirror and the main site, so the CDN must not mix them up.
     if (req.url?.startsWith("/api/")) out["cache-control"] = "private, no-store";
-    const payload = req.method === "HEAD" ? null : Buffer.from(await up.arrayBuffer());
     if (payload) out["content-length"] = String(payload.length);
     res.writeHead(up.status, out);
     res.end(payload ?? undefined);
