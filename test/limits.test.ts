@@ -25,6 +25,8 @@ test("anonymous telemetry is rate limited per address and per hotspot", async ()
   const third = await app(post({ kind: "visit", hotspot: "hs_one", session: "s" }, { "cf-connecting-ip": "203.0.113.1" }));
   assert.equal(third!.status, 429);
   assert.equal(third!.headers.get("retry-after"), "60");
+  // The refused request used none of the hotspot's allowance, so one flooding phone can't shut the others out.
+  assert.equal(await send("hs_one", "203.0.113.3"), 404);
   assert.equal(await send("hs_one", "203.0.113.2"), 429); // another address, but hs_one is at its limit
   assert.equal(await send("hs_two", "203.0.113.2"), 404);
   assert.ok(ip.keys.every((k) => k.startsWith("ip:")) && hotspot.keys.every((k) => k.startsWith("hs:")));

@@ -128,6 +128,7 @@ test("reports need a licensed key, suppress small groups, and never carry identi
   }
   a.tick(3_600_000);
   for (let i = 0; i < 3; i++) await a.call("POST", "/api/telemetry", { body: { kind: "quality", hotspot: h.id, session: `t${i}`, downMbps: 5 } });
+  a.tick(3_600_000); // licensed reports cover finished hours only
 
   const area = geohash(40.7128, -74.006, 4);
   assert.equal((await a.call("GET", `/api/reports/connectivity?area=${area}`)).status, 401);

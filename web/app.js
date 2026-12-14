@@ -1,5 +1,6 @@
 // Nøde web app. No framework; renders three views into <main> from the URL hash.
 import { placePins, ringKm } from "./radar.js";
+import { bindChoices } from "./choices.js";
 import { hourRanges } from "./hours.js";
 import { LANGS, apiError, choose, lang, routerState, setup, t, tIn } from "./i18n.js";
 import qrcode from "./qrcode.vendor.js";
@@ -223,16 +224,14 @@ async function renderPrivacy() {
       <p class="muted">${t("Download a copy of everything Nøde holds about you, or delete it all. Deleting removes your Nøde account, your choices and any hotspots you host. Anonymous measurements were never linked to you.")}</p>
       <div class="row start"><button type="button" id="export">${t("Download my data")}</button><button id="erase">${t("Delete my Nøde data")}</button></div>
     </section>`;
-  const save = async (extra = {}) => {
-    const choices = {};
-    view.querySelectorAll("#choices input:not([disabled])").forEach((i) => (choices[i.name] = i.checked));
+  bindChoices($("#choices"), async (choices) => {
     try {
-      const r = await api("PUT", "/api/me/consent", { jurisdiction: $("#jur").value, choices, ...extra });
+      const r = await api("PUT", "/api/me/consent", { jurisdiction: $("#jur").value, choices });
       me = { ...me, consent: r.consent, jurisdiction: r.jurisdiction };
       $("#saved").textContent = t("Saved.");
-    } catch (e) { $("#saved").textContent = e.message; }
-  };
-  $("#choices").addEventListener("change", () => save());
+      return true;
+    } catch (e) { $("#saved").textContent = e.message; return false; }
+  });
   $("#history").addEventListener("toggle", async (e) => {
     if (!e.currentTarget.open) return;
     const box = view.querySelector("[data-history]");

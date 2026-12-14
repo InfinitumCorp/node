@@ -1,6 +1,6 @@
 import type { LedgerEntry, Purpose } from "./consent.ts";
 import { INFO_PURPOSE, openField, sealField } from "./crypt.ts";
-import { MIN_GROUP, firstOfLastDays, geohash, geohashCenter, hourOf, roundCount, speedFigures, suppress, type SpeedSample } from "./privacy.ts";
+import { MIN_GROUP, distanceKm, firstOfLastDays, geohash, geohashCenter, hourOf, roundCount, speedFigures, suppress, type SpeedSample } from "./privacy.ts";
 import { SCHEMA, type Sql } from "./sql.ts";
 
 /**
@@ -52,6 +52,8 @@ export interface Router {
 export const MAX_ROUTERS_PER_HOTSPOT = 10;
 /** Enough for a small chain of venues; stops one account filling the map. */
 export const MAX_HOTSPOTS_PER_OWNER = 20;
+/** The most hotspots one Find Wi-Fi answer lists, so a crowded place doesn't send a guest's phone thousands. */
+export const MAX_NEARBY = 200;
 /** Routers check in every 5 minutes; three missed check-ins and the hotspot leaves the public map. */
 export const ROUTER_LIVE_MS = 20 * 60_000;
 
@@ -286,31 +288,33 @@ export function openStore(sql: Sql, env: Record<string, unknown> = {}) {
       return store.hotspot(hid, owner);
     },
     /**
-     * Public discovery: active hotspots in the given geohash cells (prefix match).
+     * Public discovery: the MAX_NEARBY active hotspots nearest to `from` in the given geohash cells
+     * (prefix match), nearest first.
      * A hotspot with paired routers is listed only while one of them has reported "sharing" within
      * ROUTER_LIVE_MS, so a router that lost power or hit its limit drops off the map; those are
      * marked verified. Hotspots without routers (venue Wi-Fi, phones) are listed on the host's word.
+     * Both rules apply before the cap, so hidden hotspots never crowd out listed ones.
      */
-    async nearby(cells: string[], now = Date.now()): Promise<(Hotspot & { verified: boolean })[]> {
+    async nearby(cells: string[], from: { lat: number; lng: number }, now = Date.now()): Promise<(Hotspot & { verified: boolean })[]> {
       await init();
-      const out: (Hotspot & { verified: boolean })[] = [];
-      const seen = new Set<string>();
+      const found = new Map<string, { r: Row; km: number }>();
       for (const c of cells) {
+        // A range rather than LIKE, so hotspots_by_area is used: "{" sorts right after "z".
         const rows = await sql.all(
-          `SELECT h.*, (SELECT note FROM hotspot_notes n WHERE n.hotspot = h.id) AS note,
-                  (SELECT COUNT(*) FROM routers r WHERE r.hotspot = h.id) AS n_routers,
-                  (SELECT COUNT(*) FROM routers r WHERE r.hotspot = h.id AND r.last_seen >= ? AND r.state = 'sharing') AS n_live
-             FROM hotspots h WHERE h.active = 1 AND h.area LIKE ?
-              AND NOT EXISTS (SELECT 1 FROM hotspot_pauses p WHERE p.hotspot = h.id AND p.until > ?) LIMIT 200`, now - ROUTER_LIVE_MS, `${c}%`, now);
+          `SELECT * FROM (
+             SELECT h.*, (SELECT note FROM hotspot_notes n WHERE n.hotspot = h.id) AS note,
+                    (SELECT COUNT(*) FROM routers r WHERE r.hotspot = h.id) AS n_routers,
+                    (SELECT COUNT(*) FROM routers r WHERE r.hotspot = h.id AND r.last_seen >= ? AND r.state = 'sharing') AS n_live
+               FROM hotspots h WHERE h.active = 1 AND h.area >= ? AND h.area < ?
+                AND NOT EXISTS (SELECT 1 FROM hotspot_pauses p WHERE p.hotspot = h.id AND p.until > ?)
+           ) WHERE n_routers = 0 OR n_live > 0`, now - ROUTER_LIVE_MS, c, `${c}{`, now);
         for (const r of rows) {
-          if (seen.has(String(r.id))) continue;
-          seen.add(String(r.id));
-          const live = Number(r.n_live) > 0;
-          if (Number(r.n_routers) > 0 && !live) continue;
-          out.push({ ...(await toHotspot(r)), verified: live });
+          const at = geohashCenter(String(r.area));
+          found.set(String(r.id), { r, km: distanceKm(from.lat, from.lng, at.lat, at.lng) });
         }
       }
-      return out;
+      const nearest = [...found.values()].sort((a, b) => a.km - b.km).slice(0, MAX_NEARBY);
+      return await Promise.all(nearest.map(async ({ r }) => ({ ...(await toHotspot(r)), verified: Number(r.n_live) > 0 })));
     },
 
     // ---- routers ----

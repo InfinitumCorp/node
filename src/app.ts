@@ -1,10 +1,11 @@
-import { CidUnavailable, cidIssuer, createCidVerifier, presentedToken, type CidVerifier } from "./cid.ts";
+import { CidUnavailable, cidIssuer, createCidVerifier, type CidVerifier } from "./cid.ts";
 import { JURISDICTIONS, POLICY_VERSION, PURPOSES, currentConsent, isPurpose, jurisdiction } from "./consent.ts";
-import { AREA, firstOfLastDays, geohash, lastDaysWindow } from "./privacy.ts";
+import { AREA, distanceKm, firstOfLastDays, geohashNeighbourhood, hourOf, lastDaysWindow } from "./privacy.ts";
 import { HOTSPOT_KINDS, PROBLEMS, type HostLimits, type HotspotKind, type Problem, type Store } from "./store.ts";
 
 /**
  * Nøde API, on standard Request/Response so it runs on Cloudflare Workers and on Node.
+ * (CID), router and buyer credentials travel in request headers only, never in a URL.
  *
  *   GET  /healthz
  *   GET  /api/config                      public settings for the web app
@@ -161,12 +162,6 @@ const time = (v: string | null, fallback: number) => {
   return t;
 };
 
-function km(a: number, b: number, c: number, d: number) {
-  const r = Math.PI / 180;
-  const x = Math.sin(((c - a) * r) / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin(((d - b) * r) / 2) ** 2;
-  return 6371 * 2 * Math.asin(Math.sqrt(x));
-}
-
 const b64url = (b: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
 /** Checks the mirror's `<id>.<sig>` tag (mirror/server.mjs clientTag) and returns a limiter key, or "". */
@@ -188,8 +183,9 @@ export function createApp(opts: Options) {
   const now = opts.now ?? (() => Date.now());
   const str = (k: string) => (typeof env[k] === "string" ? (env[k] as string) : "");
 
-  async function person(req: Request, url: URL) {
-    const token = presentedToken(req.headers.get("authorization"), url);
+  async function person(req: Request) {
+    // The Authorization header only: a token in a URL would end up in request logs and browser history.
+    const token = /^Bearer\s+(.+)$/i.exec(req.headers.get("authorization") ?? "")?.[1]?.trim();
     if (!token) throw new HttpError(401, "Sign in with Cumulus ID.");
     let profile;
     try {
@@ -217,6 +213,12 @@ export function createApp(opts: Options) {
     return b;
   }
 
+  /**
+   * Licensed reports cover finished hours only: the hour in progress changes with every guest, so asking
+   * twice would show what the one who arrived in between did.
+   */
+  const finished = (to: number) => Math.min(to, hourOf(now()));
+
   async function api(req: Request, url: URL): Promise<Response> {
     const path = url.pathname;
     const m = req.method;
@@ -237,18 +239,13 @@ export function createApp(opts: Options) {
     if (path === "/api/hotspots" && m === "GET") {
       const lat = num(url.searchParams.get("lat"), -90, 90, "lat");
       const lng = num(url.searchParams.get("lng"), -180, 180, "lng");
-      // The ~4.9 km cell the point is in plus its neighbours, found by sampling around it.
-      const cells = new Set<string>();
-      for (const dl of [-0.04, 0, 0.04]) for (const dg of [-0.05, 0, 0.05]) {
-        const la = Math.max(-90, Math.min(90, lat + dl)), lo = ((lng + dg + 540) % 360) - 180;
-        cells.add(geohash(la, lo, 5));
-      }
+      // The ~4.9 km cell the point is in plus its neighbours.
+      const cells = geohashNeighbourhood(lat, lng);
       // Only what a guest needs: never the host's limits, pause, owner or update time.
-      const hotspots = (await store.nearby([...cells], now())).map((h) => ({
+      const hotspots = (await store.nearby(cells, { lat, lng }, now())).map((h) => ({
         id: h.id, name: h.name, kind: h.kind, ssid: h.ssid, lat: h.lat, lng: h.lng, verified: h.verified, note: h.note,
-        hours: [...(h.limits.hours ?? [])].sort((a, b) => a - b), distanceKm: Math.round(km(lat, lng, h.lat, h.lng) * 10) / 10,
-      }))
-        .sort((a, b) => a.distanceKm - b.distanceKm);
+        hours: [...(h.limits.hours ?? [])].sort((a, b) => a - b), distanceKm: Math.round(distanceKm(lat, lng, h.lat, h.lng) * 10) / 10,
+      }));
       return json(200, { hotspots });
     }
 
@@ -270,10 +267,10 @@ export function createApp(opts: Options) {
       const secret = str("NODE_MIRROR_SECRET");
       const tagged = await mirrorClient(req.headers.get("x-node-mirror-client"), secret);
       const ip = tagged || (req.headers.get("x-node-mirror") && !secret ? "" : req.headers.get("cf-connecting-ip") ?? "");
-      const allowed = (await Promise.all([
-        ip && opts.limits?.ip ? opts.limits.ip(`ip:${ip}`) : true,
-        opts.limits?.hotspot ? opts.limits.hotspot(`hs:${hotspot}`) : true,
-      ])).every(Boolean);
+      // One after the other: a request refused for its address must not use up the hotspot's allowance, or
+      // one flooding client would shut every other guest of that hotspot out.
+      const allowed = (ip && opts.limits?.ip ? await opts.limits.ip(`ip:${ip}`) : true)
+        && (opts.limits?.hotspot ? await opts.limits.hotspot(`hs:${hotspot}`) : true);
       if (!allowed) return new Response(JSON.stringify({ error: "Too many measurements. Try again in a minute." }), {
         status: 429, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "retry-after": "60" },
       });
@@ -302,7 +299,7 @@ export function createApp(opts: Options) {
       const to = time(url.searchParams.get("to"), now());
       const from = time(url.searchParams.get("from"), to - 7 * 86_400_000);
       if (to - from > 92 * 86_400_000 || to <= from) throw new HttpError(400, "A report covers up to 92 days.");
-      const r = await store.connectivityReport(area, from, to);
+      const r = await store.connectivityReport(area, from, finished(to));
       await store.logReport(b.name, "connectivity", url.search, r.rows.length, r.suppressed, now());
       return json(200, { product: "connectivity", license: b.license, minGroup: 10, ...r });
     }
@@ -312,7 +309,7 @@ export function createApp(opts: Options) {
       const to = time(url.searchParams.get("to"), now());
       const from = time(url.searchParams.get("from"), to - 7 * 86_400_000);
       if (to - from > 92 * 86_400_000 || to <= from) throw new HttpError(400, "A report covers up to 92 days.");
-      const r = await store.venueReport(hotspot, from, to);
+      const r = await store.venueReport(hotspot, from, finished(to));
       await store.logReport(b.name, "venue_activity", url.search, r.rows.length, r.suppressed, now());
       return json(200, { product: "venue_activity", license: b.license, minGroup: 10, ...r });
     }
@@ -351,7 +348,7 @@ export function createApp(opts: Options) {
     }
 
     if (path === "/api/me" || path.startsWith("/api/me/")) {
-      const p = await person(req, url);
+      const p = await person(req);
       if (path === "/api/me" && m === "GET") {
         const acct = await store.ensureAccount(p.cid, undefined, now());
         const j = jurisdiction(acct.jurisdiction);

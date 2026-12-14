@@ -108,3 +108,29 @@ test("a slow upstream gets a 504 instead of holding the request", async () => {
     upstream.close();
   }
 });
+
+test("an upstream that stalls or drops mid-answer gets a 504 or 502, not a broken 200 or a 500", async () => {
+  const upstream = createServer((req, res) => {
+    res.writeHead(200, { "content-type": "application/json", "content-length": "100" });
+    res.write('{"ok":');
+    if (req.url === "/drop") setTimeout(() => res.destroy(), 20);
+  });
+  await new Promise((r) => upstream.listen(0, r));
+  const handle = createHandler(`http://127.0.0.1:${upstream.address().port}`, "", 500);
+  // The same last resort as the real server: an error the handler lets through is a 500.
+  const mirror = createServer((req, res) => handle(req, res).catch(() => { res.writeHead(500); res.end("mirror error"); }));
+  await new Promise((r) => mirror.listen(0, r));
+  const m = `http://127.0.0.1:${mirror.address().port}`;
+  try {
+    for (const [path, status] of [["/stall", 504], ["/drop", 502]]) {
+      const r = await fetch(m + path);
+      assert.equal(r.status, status, path);
+      assert.equal(r.headers.get("cache-control"), "no-store");
+      assert.ok((await r.json()).error);
+    }
+  } finally {
+    mirror.close();
+    upstream.closeAllConnections();
+    upstream.close();
+  }
+});

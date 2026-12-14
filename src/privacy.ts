@@ -50,6 +50,30 @@ export function geohashCenter(hash: string): { lat: number; lng: number } {
   return { lat: (latLo + latHi) / 2, lng: (lngLo + lngHi) / 2 };
 }
 
+/**
+ * The geohash cell a point is in and the cells around it (nine, or six at a pole). Steps are one whole cell
+ * from the centre of the point's own cell: any other step can jump over a neighbour from near an edge.
+ */
+export function geohashNeighbourhood(lat: number, lng: number, precision = AREA_PRECISION): string[] {
+  const c = geohashCenter(geohash(lat, lng, precision));
+  const bits = precision * 5;
+  const height = 180 / 2 ** Math.floor(bits / 2), width = 360 / 2 ** Math.ceil(bits / 2);
+  const cells = new Set<string>();
+  for (const dy of [-1, 0, 1]) for (const dx of [-1, 0, 1]) {
+    const y = c.lat + dy * height;
+    if (y < -90 || y > 90) continue;
+    cells.add(geohash(y, ((c.lng + dx * width + 540) % 360) - 180, precision));
+  }
+  return [...cells];
+}
+
+/** Great-circle distance between two points, in km. */
+export function distanceKm(a: number, b: number, c: number, d: number) {
+  const r = Math.PI / 180;
+  const x = Math.sin(((c - a) * r) / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin(((d - b) * r) / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.sqrt(x));
+}
+
 export const AREA = /^[0-9bcdefghjkmnpqrstuvwxyz]{1,5}$/;
 
 /** Truncate a timestamp to the start of its hour (UTC). */
