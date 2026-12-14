@@ -1,5 +1,5 @@
 // Nøde web app. No framework; renders three views into <main> from the URL hash.
-import { attempt } from "./act.js";
+import { attempt, onSubmit } from "./act.js";
 import { placePins, ringKm } from "./radar.js";
 import { bindChoices } from "./choices.js";
 import { speedTest } from "./speed.js";
@@ -360,29 +360,28 @@ function wireRouters(el, h) {
       }
     } catch (e) { list.textContent = e.message; }
   }
-  el.querySelector("[data-pair]").addEventListener("click", async () => {
-    try {
-      const { router, key } = await api("POST", `/api/me/hotspots/${h.id}/routers`, {});
-      // A new router gets the one-command installer (it checks the scripts against SHA256SUMS); one already
-      // running Nøde only needs the key. Through the Russian mirror both point at the mirror.
-      const site = location.origin;
-      const api_ = site === "https://node.infinitumcorporation.ai" ? "" : ` NODE_API='${site}'`;
-      const role = ["home", "business", "relay", "gateway"].includes(h.kind) ? h.kind : "home";
-      const cmds = [
-        [t("New router (OpenWrt 23.05 or later):"), `wget -qO /tmp/nod-install.sh ${site}/firmware/openwrt/nod-install.sh && ROLE=${role} NODE_KEY='${key}'${api_} sh /tmp/nod-install.sh`],
-        [t("Router that already runs Nøde:"), `uci set node.settings.key='${key}';${api_ ? ` uci set node.settings.api='${site}';` : ""} uci commit node; nod-sync`],
-      ];
-      keyBox.innerHTML = `<div class="notice"><strong>${esc(t("{name} paired.", { name: router.name }))}</strong> ${t("Run one of these on the router now. The key is shown only once; if you lose it, unpair and pair again.")}
-        ${cmds.map(() => `<p class="fine"></p><pre class="cmd"></pre><button type="button">${t("Copy")}</button>`).join("")}</div>`;
-      const labels = keyBox.querySelectorAll("p.fine"), pres = keyBox.querySelectorAll("pre"), buttons = keyBox.querySelectorAll("button");
-      cmds.forEach(([label, cmd], i) => {
-        labels[i].textContent = label;
-        pres[i].textContent = cmd;
-        buttons[i].addEventListener("click", async () => { try { await navigator.clipboard.writeText(cmd); buttons[i].textContent = t("Copied"); } catch {} });
-      });
-      load();
-    } catch (e) { keyBox.textContent = e.message; }
-  });
+  // Pressed once at a time: a second router would replace the first one's key, which is shown only once.
+  el.querySelector("[data-pair]").addEventListener("click", (e) => attempt(e.currentTarget, async () => {
+    const { router, key } = await api("POST", `/api/me/hotspots/${h.id}/routers`, {});
+    // A new router gets the one-command installer (it checks the scripts against SHA256SUMS); one already
+    // running Nøde only needs the key. Through the Russian mirror both point at the mirror.
+    const site = location.origin;
+    const api_ = site === "https://node.infinitumcorporation.ai" ? "" : ` NODE_API='${site}'`;
+    const role = ["home", "business", "relay", "gateway"].includes(h.kind) ? h.kind : "home";
+    const cmds = [
+      [t("New router (OpenWrt 23.05 or later):"), `wget -qO /tmp/nod-install.sh ${site}/firmware/openwrt/nod-install.sh && ROLE=${role} NODE_KEY='${key}'${api_} sh /tmp/nod-install.sh`],
+      [t("Router that already runs Nøde:"), `uci set node.settings.key='${key}';${api_ ? ` uci set node.settings.api='${site}';` : ""} uci commit node; nod-sync`],
+    ];
+    keyBox.innerHTML = `<div class="notice"><strong>${esc(t("{name} paired.", { name: router.name }))}</strong> ${t("Run one of these on the router now. The key is shown only once; if you lose it, unpair and pair again.")}
+      ${cmds.map(() => `<p class="fine"></p><pre class="cmd"></pre><button type="button">${t("Copy")}</button>`).join("")}</div>`;
+    const labels = keyBox.querySelectorAll("p.fine"), pres = keyBox.querySelectorAll("pre"), buttons = keyBox.querySelectorAll("button");
+    cmds.forEach(([label, cmd], i) => {
+      labels[i].textContent = label;
+      pres[i].textContent = cmd;
+      buttons[i].addEventListener("click", async () => { try { await navigator.clipboard.writeText(cmd); buttons[i].textContent = t("Copied"); } catch {} });
+    });
+    load();
+  }));
   load();
 }
 
@@ -427,7 +426,6 @@ async function renderHost() {
         ${limitsForm({ maxMbps: 10, dailyMb: 2048, minBatteryPct: 40, maxTempC: 42, hours: [] })}
         <p class="fine">${t("We store your location only to about 150 m so people can find the hotspot.")}</p>
         <div class="row start"><button class="primary">${t("Add hotspot")}</button></div>
-        <p class="error" id="adderr" aria-live="polite"></p>
       </form></section>
     <section class="card"><h3>${t("Stop hosting entirely")}</h3><p class="muted">${t("Turns off sharing and every hotspot.")}</p><button id="optout">${t("Stop hosting")}</button></section>`;
 
@@ -544,18 +542,16 @@ async function renderHost() {
     me.consent = r.consent;
     await renderHost();
   }));
-  $("#add").addEventListener("submit", (ev) => {
-    ev.preventDefault();
-    const f = ev.target;
-    navigator.geolocation.getCurrentPosition(async (pos) => {
-      try {
-        await api("POST", "/api/me/hotspots", {
-          name: f.name.value, ssid: f.ssid.value, kind: f.kind.value,
-          lat: pos.coords.latitude, lng: pos.coords.longitude, limits: readLimits(f),
-        });
-        renderHost();
-      } catch (e) { $("#adderr").textContent = e.message; }
-    }, () => { $("#adderr").textContent = t("We need the hotspot's location (to about 150 m) so people can find it."); });
+  onSubmit($("#add"), async () => {
+    const f = $("#add");
+    // With a time limit, so a phone that never gets a position doesn't leave the button greyed out.
+    const pos = await new Promise((found, failed) => navigator.geolocation.getCurrentPosition(found, failed, { maximumAge: 60_000, timeout: 20_000 }))
+      .catch(() => { throw new Error(t("We need the hotspot's location (to about 150 m) so people can find it.")); });
+    await api("POST", "/api/me/hotspots", {
+      name: f.name.value, ssid: f.ssid.value, kind: f.kind.value,
+      lat: pos.coords.latitude, lng: pos.coords.longitude, limits: readLimits(f),
+    });
+    await renderHost();
   });
 }
 
