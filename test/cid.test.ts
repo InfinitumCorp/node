@@ -113,6 +113,41 @@ test("createCidVerifier reports an unreachable issuer instead of 'signed out', a
   await assert.rejects(noJwks(token), CidUnavailable);
 });
 
+test("createCidVerifier: a busy issuer (429, 408) is not 'signed out', and is not cached", async () => {
+  for (const status of [429, 408]) {
+    let busy = true;
+    const { fetch } = issuer(() => (busy ? new Response("", { status }) : Response.json({ sub: "cid_alice" })));
+    const verify = createCidVerifier({ issuer: ISS, fetch, now: () => NOW });
+    const token = await sign(good());
+    await assert.rejects(verify(token), CidUnavailable, String(status));
+    busy = false;
+    assert.equal((await verify(token))?.cid, "cid_alice");
+  }
+});
+
+test("createCidVerifier fetches the keys again for a new key id, at most every 30 seconds", async () => {
+  const next = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const published: object[] = [pub];
+  let certs = 0;
+  let clock = NOW;
+  const fetch = (async (input: string | URL | Request) => {
+    if (!String(input).endsWith("/certs")) return Response.json({ sub: "cid_alice" });
+    certs++;
+    return Response.json({ keys: published });
+  }) as typeof globalThis.fetch;
+  const verify = createCidVerifier({ issuer: ISS, fetch, now: () => clock });
+  assert.ok(await verify(await sign(good())));
+
+  published.push({ ...(await crypto.subtle.exportKey("jwk", next.publicKey)), kid: "k2", use: "sig" });
+  clock += 31_000;
+  assert.equal((await verify(await sign(good(), { kid: "k2" }, next.privateKey)))?.cid, "cid_alice", "rotated key is picked up");
+  assert.equal(certs, 2);
+
+  clock += 31_000;
+  for (const kid of ["x1", "x2", "x3"]) assert.equal(await verify(await sign(good(), { kid })), null);
+  assert.equal(certs, 3, "made-up key ids can't make every request ask the issuer");
+});
+
 test("createCidVerifier bounds its cache", async () => {
   const { fetch, counts } = issuer(() => Response.json({ sub: "cid_alice" }));
   const verify = createCidVerifier({ issuer: ISS, fetch, now: () => NOW, max: 2 });
