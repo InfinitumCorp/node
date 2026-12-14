@@ -267,10 +267,10 @@ export function createApp(opts: Options) {
       const secret = str("NODE_MIRROR_SECRET");
       const tagged = await mirrorClient(req.headers.get("x-node-mirror-client"), secret);
       const ip = tagged || (req.headers.get("x-node-mirror") && !secret ? "" : req.headers.get("cf-connecting-ip") ?? "");
-      const allowed = (await Promise.all([
-        ip && opts.limits?.ip ? opts.limits.ip(`ip:${ip}`) : true,
-        opts.limits?.hotspot ? opts.limits.hotspot(`hs:${hotspot}`) : true,
-      ])).every(Boolean);
+      // One after the other: a request refused for its address must not use up the hotspot's allowance, or
+      // one flooding client would shut every other guest of that hotspot out.
+      const allowed = (ip && opts.limits?.ip ? await opts.limits.ip(`ip:${ip}`) : true)
+        && (opts.limits?.hotspot ? await opts.limits.hotspot(`hs:${hotspot}`) : true);
       if (!allowed) return new Response(JSON.stringify({ error: "Too many measurements. Try again in a minute." }), {
         status: 429, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "retry-after": "60" },
       });
