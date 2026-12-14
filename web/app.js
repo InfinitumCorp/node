@@ -1,4 +1,5 @@
 // Nøde web app. No framework; renders three views into <main> from the URL hash.
+import { attempt } from "./act.js";
 import { placePins, ringKm } from "./radar.js";
 import { bindChoices } from "./choices.js";
 import { speedTest } from "./speed.js";
@@ -235,27 +236,34 @@ async function renderPrivacy() {
         : esc(t("No choices recorded yet, so the starting choices for where you live apply."));
     } catch (err) { box.textContent = err.message; }
   });
-  $("#jur").addEventListener("change", async () => {
-    await api("PUT", "/api/me/consent", { jurisdiction: $("#jur").value, choices: {} });
-    await loadMe();
-    renderPrivacy();
+  $("#jur").addEventListener("change", async (e) => {
+    const select = e.currentTarget;
+    const saved = await attempt(select, async () => {
+      const r = await api("PUT", "/api/me/consent", { jurisdiction: select.value, choices: {} });
+      me = { ...me, consent: r.consent, jurisdiction: r.jurisdiction };
+      await renderPrivacy();
+    });
+    if (!saved) select.value = me.jurisdiction;
   });
-  $("#export").addEventListener("click", async () => {
-    const r = await fetch("/api/me/export", { headers: { authorization: `Bearer ${token()}`, accept: "application/json" } });
-    if (!r.ok) { $("#saved").textContent = t("Request failed ({status})", { status: r.status }); return; }
+  $("#export").addEventListener("click", (e) => attempt(e.currentTarget, async () => {
+    const data = await api("GET", "/api/me/export");
+    // A sign-in page answering 200 reads as {}: that isn't the person's data.
+    if (!data.exportedAt) throw new Error(t("Can't reach Nøde right now. Check your connection and try again."));
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(await r.blob());
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
     a.download = "node-my-data.json";
     document.body.append(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-  });
-  $("#erase").addEventListener("click", async () => {
+  }));
+  $("#erase").addEventListener("click", (e) => {
     if (!confirm(t("Delete your Nøde account, choices and hotspots? This can't be undone."))) return;
-    await api("DELETE", "/api/me");
-    try { localStorage.removeItem("node:session"); } catch {}
-    window.CumulusID?.signOut();
+    attempt(e.currentTarget, async () => {
+      await api("DELETE", "/api/me");
+      try { localStorage.removeItem("node:session"); } catch {}
+      window.CumulusID?.signOut();
+    });
   });
 }
 
@@ -319,11 +327,11 @@ function wireRouters(el, h) {
         const seen = r.lastSeen ? `${esc(r.state ? routerState(r.state) : t("checked in"))} · ${ago(r.lastSeen)}` : t("Hasn't checked in yet");
         const extra = [r.tempC != null ? `${r.tempC}°C` : "", r.usedMb != null ? t("{n} MB shared today", { n: r.usedMb }) : ""].filter(Boolean).join(" · ");
         row.innerHTML = `<span><strong>${esc(r.name)}</strong><br>${seen}${extra ? ` · ${esc(extra)}` : ""}</span><button type="button">${t("Unpair")}</button>`;
-        row.querySelector("button").addEventListener("click", async () => {
+        row.querySelector("button").addEventListener("click", (e) => attempt(e.currentTarget, async () => {
           await api("DELETE", `/api/me/hotspots/${h.id}/routers/${r.id}`);
           keyBox.textContent = "";
           load();
-        });
+        }));
         list.append(row);
         // While the hotspot is on, say why this router isn't putting it on the map.
         if (h.active) {
@@ -393,11 +401,11 @@ async function renderHost() {
         <div class="notice"><strong>${t("Before you turn this on:")}</strong> ${t("it uses your data allowance and battery, and your internet plan must allow sharing. Mobile hosting works only on phones we've tested.")}</div>
         <div class="row start"><button class="primary" id="opt">${t("Yes, I want to host")}</button></div>
       </section>`;
-    $("#opt").addEventListener("click", async () => {
+    $("#opt").addEventListener("click", (e) => attempt(e.currentTarget, async () => {
       const r = await api("PUT", "/api/me/consent", { choices: { host_bandwidth: true } });
       me.consent = r.consent;
-      renderHost();
-    });
+      await renderHost();
+    }));
     return;
   }
   const { hotspots } = await api("GET", "/api/me/hotspots");
@@ -456,16 +464,16 @@ async function renderHost() {
       <p class="fine warn" data-problems hidden></p>
       ${h.kind === "phone" ? "" : `<h3>${t("Nøde routers")}</h3><div data-routers class="fine">${t("Loading…")}</div>
       <div class="row start"><button type="button" data-pair>${t("Pair a router")}</button></div><div data-key></div>`}`;
-    el.querySelector("[data-toggle]").addEventListener("click", async () => { await api("PATCH", `/api/me/hotspots/${h.id}`, { active: !h.active }); renderHost(); });
-    el.querySelector("[data-resume]")?.addEventListener("click", async () => { await api("PATCH", `/api/me/hotspots/${h.id}`, { pausedUntil: null }); renderHost(); });
+    const change = (control, patch) => attempt(control, async () => { await api("PATCH", `/api/me/hotspots/${h.id}`, patch); await renderHost(); });
+    el.querySelector("[data-toggle]").addEventListener("click", (e) => change(e.currentTarget, { active: !h.active }));
+    el.querySelector("[data-resume]")?.addEventListener("click", (e) => change(e.currentTarget, { pausedUntil: null }));
     el.querySelector("[data-pause]")?.addEventListener("change", async (ev) => {
-      const v = ev.target.value;
+      const select = ev.currentTarget, v = select.value;
       if (!v) return;
       let until;
       if (v === "morning") { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(8, 0, 0, 0); until = d.getTime(); }
       else until = Date.now() + Number(v) * 3_600_000;
-      await api("PATCH", `/api/me/hotspots/${h.id}`, { pausedUntil: until });
-      renderHost();
+      if (!(await change(select, { pausedUntil: until }))) select.value = "";
     });
     el.addEventListener("submit", async (ev) => {
       ev.preventDefault();
@@ -488,7 +496,7 @@ async function renderHost() {
       try { await api("DELETE", `/api/me/hotspots/${h.id}`); renderHost(); }
       catch (e) { el.querySelector("[data-out]").textContent = e.message; }
     });
-    el.querySelector("[data-activity]")?.addEventListener("click", async () => {
+    el.querySelector("[data-activity]")?.addEventListener("click", (e) => attempt(e.currentTarget, async () => {
       const r = await api("GET", `/api/me/hotspots/${h.id}/activity`);
       const out = el.querySelector("[data-out]");
       if (!r.rows.length) { out.textContent = t("Not enough visits yet to show (hours with fewer than 10 sessions are hidden)."); return; }
@@ -505,7 +513,7 @@ async function renderHost() {
         list.append(li);
       }
       out.replaceChildren(Object.assign(document.createElement("p"), { textContent: t("Busy hours this week, by time of day (hours with fewer than 10 sessions are hidden):") }), list);
-    });
+    }));
     api("GET", `/api/me/hotspots/${h.id}/quality`).then((q) => {
       el.querySelector("[data-quality]").textContent = !q.enough
         ? t("Guest speed: not enough measurements in the last 7 days yet (needs {n} guests who share network quality).", { n: q.minSessions })
@@ -524,15 +532,18 @@ async function renderHost() {
     if (h.kind !== "phone") wireRouters(el, h);
     spots.append(el);
   }
-  $("#stopall")?.addEventListener("click", async () => {
-    await Promise.all(hotspots.filter((h) => h.active).map((h) => api("PATCH", `/api/me/hotspots/${h.id}`, { active: false })));
-    renderHost();
-  });
-  $("#optout").addEventListener("click", async () => {
+  $("#stopall")?.addEventListener("click", (e) => attempt(e.currentTarget, async () => {
+    // Every stop is allowed to finish; any that failed is then reported.
+    const stops = await Promise.allSettled(hotspots.filter((h) => h.active).map((h) => api("PATCH", `/api/me/hotspots/${h.id}`, { active: false })));
+    const failed = stops.find((s) => s.status === "rejected");
+    if (failed) throw failed.reason;
+    await renderHost();
+  }));
+  $("#optout").addEventListener("click", (e) => attempt(e.currentTarget, async () => {
     const r = await api("PUT", "/api/me/consent", { choices: { host_bandwidth: false } });
     me.consent = r.consent;
-    renderHost();
-  });
+    await renderHost();
+  }));
   $("#add").addEventListener("submit", (ev) => {
     ev.preventDefault();
     const f = ev.target;
