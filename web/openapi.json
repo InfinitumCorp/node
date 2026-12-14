@@ -486,6 +486,7 @@
     "/api/me/consent": {
       "put": {
         "summary": "Change data choices",
+        "description": "Send only the purposes the person changed: each one sent is recorded as their own choice, which then outlasts jurisdiction defaults.",
         "security": [
           {
             "cumulusId": []
