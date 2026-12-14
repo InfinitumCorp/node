@@ -1,6 +1,7 @@
 // Nøde web app. No framework; renders three views into <main> from the URL hash.
 import { placePins, ringKm } from "./radar.js";
 import { bindChoices } from "./choices.js";
+import { speedTest } from "./speed.js";
 import { hourRanges } from "./hours.js";
 import { LANGS, apiError, choose, lang, routerState, setup, t, tIn } from "./i18n.js";
 import qrcode from "./qrcode.vendor.js";
@@ -179,17 +180,8 @@ async function measure(hotspot, button) {
   const tasks = [];
   if (consent?.venue_reports?.granted) tasks.push(api("POST", "/api/telemetry", { kind: "visit", hotspot, session }).catch(() => {}));
   if (consent?.network_quality?.granted) {
-    const t0 = performance.now();
-    let ok = true, latencyMs, downMbps;
-    try {
-      await fetch("/healthz", { cache: "no-store" });
-      latencyMs = Math.round(performance.now() - t0);
-      const t1 = performance.now();
-      const r = await fetch("/amplitude.vendor.js", { cache: "no-store" });
-      const bytes = (await r.arrayBuffer()).byteLength;
-      downMbps = Math.round(((bytes * 8) / ((performance.now() - t1) / 1000) / 1e6) * 10) / 10;
-    } catch { ok = false; }
-    tasks.push(api("POST", "/api/telemetry", { kind: "quality", hotspot, session, ok, latencyMs, downMbps }).catch(() => {}));
+    const result = await speedTest();
+    if (result) tasks.push(api("POST", "/api/telemetry", { kind: "quality", hotspot, session, ...result }).catch(() => {}));
   }
   await Promise.all(tasks);
   button.textContent = tasks.length ? t("Thanks") : t("Connected");
