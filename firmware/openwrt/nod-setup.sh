@@ -45,15 +45,18 @@ case "${NODE_KEY:-}" in *[!A-Za-z0-9_-]*) echo "NODE_KEY has characters a Nøde 
 case "${NODE_API:-https://}" in https://*|http://127.0.0.1:*|http://127.0.0.1/*) ;; *) echo "NODE_API must start with https://" >&2; exit 1 ;; esac
 
 # ---- Nøde settings, read by nod-limits.sh and nod-sync.sh ----
-# A router key from the app (Host > Pair a router) survives re-running setup.
+# A router key from the app (Host > Pair a router) survives re-running setup, and so does the owner's
+# auto-update switch: setup must never turn remote script updates back on by itself.
 NODE_KEY="${NODE_KEY:-$(uci -q get node.settings.key || true)}"
 NODE_API="${NODE_API:-$(uci -q get node.settings.api || echo https://node.infinitumcorporation.ai)}"
+AUTOUPDATE="$(uci -q get node.settings.autoupdate || true)"
 uci -q delete node.settings || true
 touch /etc/config/node
 chmod 600 /etc/config/node   # holds the router key
 uci set node.settings=node
 uci set node.settings.api="$NODE_API"
 [ -z "$NODE_KEY" ] || uci set node.settings.key="$NODE_KEY"
+[ -z "$AUTOUPDATE" ] || uci set node.settings.autoupdate="$AUTOUPDATE"
 uci set node.settings.role="$ROLE"
 uci set node.settings.max_mbps="$MAX_MBPS"
 uci set node.settings.daily_mb="$DAILY_MB"
