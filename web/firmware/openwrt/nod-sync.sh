@@ -14,7 +14,8 @@
 set -u
 
 LIMITS="${NOD_LIMITS:-/usr/sbin/nod-limits}"
-STATE=/tmp/node-state
+tmp="${NOD_TMP:-/tmp}"
+STATE="$tmp/node-state"
 key="$(uci -q get node.settings.key || true)"
 api="$(uci -q get node.settings.api || echo https://node.infinitumcorporation.ai)"
 api="${api%/}"
@@ -27,8 +28,8 @@ fi
 
 # The key goes in a header file readable only by root, so it never shows up in a process list or a URL.
 umask 077
-hdr="$(mktemp /tmp/node-auth.XXXXXX)"
-out="$(mktemp /tmp/node-cfg.XXXXXX)"
+hdr="$(mktemp "$tmp/node-auth.XXXXXX")"
+out="$(mktemp "$tmp/node-cfg.XXXXXX")"
 trap 'rm -f "$hdr" "$out"' EXIT
 printf 'Authorization: Bearer %s\n' "$key" > "$hdr"
 
@@ -41,8 +42,18 @@ set_node() { # set_node <option> <value>
 
 code="$(curl -sS --max-time 20 -H @"$hdr" -o "$out" -w '%{http_code}' "$api/api/router/config" 2>/dev/null || true)"
 cfg=""; [ "$code" = 200 ] && cfg="$(cat "$out")"
+# A 200 alone isn't enough: an ISP's login or payment page, or a cut-off answer, would read as "no sharing hours"
+# and erase the host's. Only an answer with the switch and the daily cap is the hotspot's settings.
+active=""; daily=""; answer="${code:-000}"
+if [ -n "$cfg" ]; then
+  active="$(echo "$cfg" | jsonfilter -e '@.active' 2>/dev/null || true)"
+  daily="$(echo "$cfg" | jsonfilter -e '@.limits.dailyMb' 2>/dev/null || true)"
+fi
+if [ "$code" = 200 ]; then
+  case "$active" in true|false) is_uint "$daily" || answer=other ;; *) answer=other ;; esac
+fi
 # For nod-status: when the app last answered, and how.
-echo "$(date '+%Y-%m-%d %H:%M') ${code:-000}" > /tmp/node-synced
+echo "$(date '+%Y-%m-%d %H:%M') $answer" > "$tmp/node-synced"
 if [ "$code" = 401 ]; then
   # The key was revoked: the router was unpaired or its hotspot removed in the app. Stop sharing
   # rather than carry on with settings nobody can change any more.
@@ -52,17 +63,15 @@ if [ "$code" = 401 ]; then
   fi
 elif [ -z "$cfg" ]; then
   logger -t node "sync: $api unreachable (HTTP ${code:-none}); keeping last settings"
+elif [ "$answer" = other ]; then
+  logger -t node "sync: the answer from $api isn't this hotspot's settings (a login or payment page?); keeping last settings"
 else
-  active="$(echo "$cfg" | jsonfilter -e '@.active' 2>/dev/null || true)"
   max="$(echo "$cfg" | jsonfilter -e '@.limits.maxMbps' 2>/dev/null || true)"
-  daily="$(echo "$cfg" | jsonfilter -e '@.limits.dailyMb' 2>/dev/null || true)"
   hours="$(echo "$cfg" | jsonfilter -e '@.limits.hours[*]' 2>/dev/null | tr '\n' ' ' | sed 's/ *$//')"
   ssid="$(echo "$cfg" | jsonfilter -e '@.ssid' 2>/dev/null || true)"
 
-  if [ "$active" = true ] || [ "$active" = false ]; then
-    set_node active "$([ "$active" = true ] && echo 1 || echo 0)"
-  fi
-  is_uint "$daily" && set_node daily_mb "$daily"
+  set_node active "$([ "$active" = true ] && echo 1 || echo 0)"
+  set_node daily_mb "$daily"
   ok_hours=1; for h in $hours; do is_uint "$h" && [ "$h" -le 23 ] || ok_hours=0; done
   [ "$ok_hours" = 1 ] && set_node hours "$hours"
   old_max="$(uci -q get node.settings.max_mbps || true)"
@@ -156,7 +165,7 @@ fi
 
 # About once a day (and after each reboot, since /tmp is cleared), pick up newer Nøde scripts.
 UPDATE="${NOD_UPDATE:-/usr/sbin/nod-update}"
-stamp=/tmp/node-updated
+stamp="$tmp/node-updated"
 if [ -x "$UPDATE" ] && [ "$(cat "$stamp" 2>/dev/null)" != "$(date +%Y-%m-%d)" ]; then
   date +%Y-%m-%d > "$stamp"
   NODE_API="$api" "$UPDATE" || true

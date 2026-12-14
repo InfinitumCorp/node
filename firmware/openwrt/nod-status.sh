@@ -19,21 +19,23 @@ echo "  data per day:    $(get daily_mb) MB"
 au="$(get autoupdate)"
 echo "  auto-update:     $(yes_no "${au:-1}")"
 
-if [ -f /tmp/node-synced ]; then
-  read -r d t c < /tmp/node-synced
+tmp="${NOD_TMP:-/tmp}"
+if [ -f "$tmp/node-synced" ]; then
+  read -r d t c < "$tmp/node-synced"
   case "$c" in
     200) echo "Last sync:         $d $t, the app answered" ;;
     401) echo "Last sync:         $d $t, the app refused the key (unpaired or hotspot removed; pair again)" ;;
+    other) echo "Last sync:         $d $t, got an answer that is not this hotspot's settings (a login or payment page?)" ;;
     000) echo "Last sync:         $d $t, couldn't reach the app" ;;
     *)   echo "Last sync:         $d $t, the app answered HTTP $c" ;;
   esac
 fi
-if [ -f /tmp/node-state ]; then
+if [ -f "$tmp/node-state" ]; then
   echo "Last check"
-  echo "  state:           $(sed -n 1p /tmp/node-state)"
-  t="$(sed -n 2p /tmp/node-state)"; [ -n "$t" ] && echo "  hottest sensor:  ${t} °C"
-  echo "  guest data today: $(sed -n 3p /tmp/node-state) MB"
-  echo "  at:              $(date -r /tmp/node-state '+%Y-%m-%d %H:%M' 2>/dev/null || echo unknown)"
+  echo "  state:           $(sed -n 1p "$tmp/node-state")"
+  t="$(sed -n 2p "$tmp/node-state")"; [ -n "$t" ] && echo "  hottest sensor:  ${t} °C"
+  echo "  guest data today: $(sed -n 3p "$tmp/node-state") MB"
+  echo "  at:              $(date -r "$tmp/node-state" '+%Y-%m-%d %H:%M' 2>/dev/null || echo unknown)"
 else
   echo "Last check: none since the router started (cron runs nod-sync every 5 minutes)"
 fi
