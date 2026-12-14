@@ -67,6 +67,13 @@ export function geohashNeighbourhood(lat: number, lng: number, precision = AREA_
   return [...cells];
 }
 
+/** Great-circle distance between two points, in km. */
+export function distanceKm(a: number, b: number, c: number, d: number) {
+  const r = Math.PI / 180;
+  const x = Math.sin(((c - a) * r) / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin(((d - b) * r) / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.sqrt(x));
+}
+
 export const AREA = /^[0-9bcdefghjkmnpqrstuvwxyz]{1,5}$/;
 
 /** Truncate a timestamp to the start of its hour (UTC). */

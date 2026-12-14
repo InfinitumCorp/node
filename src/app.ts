@@ -1,6 +1,6 @@
 import { CidUnavailable, cidIssuer, createCidVerifier, type CidVerifier } from "./cid.ts";
 import { JURISDICTIONS, POLICY_VERSION, PURPOSES, currentConsent, isPurpose, jurisdiction } from "./consent.ts";
-import { AREA, firstOfLastDays, geohashNeighbourhood, hourOf, lastDaysWindow } from "./privacy.ts";
+import { AREA, distanceKm, firstOfLastDays, geohashNeighbourhood, hourOf, lastDaysWindow } from "./privacy.ts";
 import { HOTSPOT_KINDS, PROBLEMS, type HostLimits, type HotspotKind, type Problem, type Store } from "./store.ts";
 
 /**
@@ -162,12 +162,6 @@ const time = (v: string | null, fallback: number) => {
   return t;
 };
 
-function km(a: number, b: number, c: number, d: number) {
-  const r = Math.PI / 180;
-  const x = Math.sin(((c - a) * r) / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin(((d - b) * r) / 2) ** 2;
-  return 6371 * 2 * Math.asin(Math.sqrt(x));
-}
-
 const b64url = (b: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
 /** Checks the mirror's `<id>.<sig>` tag (mirror/server.mjs clientTag) and returns a limiter key, or "". */
@@ -248,11 +242,10 @@ export function createApp(opts: Options) {
       // The ~4.9 km cell the point is in plus its neighbours.
       const cells = geohashNeighbourhood(lat, lng);
       // Only what a guest needs: never the host's limits, pause, owner or update time.
-      const hotspots = (await store.nearby(cells, now())).map((h) => ({
+      const hotspots = (await store.nearby(cells, { lat, lng }, now())).map((h) => ({
         id: h.id, name: h.name, kind: h.kind, ssid: h.ssid, lat: h.lat, lng: h.lng, verified: h.verified, note: h.note,
-        hours: [...(h.limits.hours ?? [])].sort((a, b) => a - b), distanceKm: Math.round(km(lat, lng, h.lat, h.lng) * 10) / 10,
-      }))
-        .sort((a, b) => a.distanceKm - b.distanceKm);
+        hours: [...(h.limits.hours ?? [])].sort((a, b) => a - b), distanceKm: Math.round(distanceKm(lat, lng, h.lat, h.lng) * 10) / 10,
+      }));
       return json(200, { hotspots });
     }
 
