@@ -48,3 +48,20 @@ test("a figure fewer than 10 guests measured is withheld, not published from one
   assert.equal(buyer[0]!.p90LatencyMs, 40);
   assert.equal(buyer[0]!.successRate, 1);
 });
+
+// Session ids rotate every UTC day, so one person has a new one each day: ten ids over a week aren't ten guests.
+test("two guests coming back for five days don't unlock the host's 7-day card", async () => {
+  const store = openStore(nodeSqlite(":memory:"));
+  const h = await store.addHotspot("host", { name: "Cafe", kind: "business", ssid: "Nøde", lat: 55.75, lng: 37.62 }, NOW);
+  const add = (session: string, at: number, downMbps?: number) => store.addQualitySample({ hotspot: h.id, session, ok: true, latencyMs: 30, downMbps }, at);
+  const card = () => store.hotspotQuality(h.id, NOW - 6 * 86_400_000, NOW + 3_600_000);
+  for (let d = 0; d < 5; d++) for (const guest of ["a", "b"]) await add(`${guest}-day-${d}`, NOW - d * 86_400_000, 20);
+  assert.equal((await card()).enough, false);
+
+  // Ten guests on one day unlock it; a figure only two of them measured, on any number of days, stays withheld.
+  for (let i = 0; i < 10; i++) await add(`today-${i}`, NOW);
+  const q = await card();
+  assert.ok(q.enough);
+  assert.equal(q.p90LatencyMs, 30);
+  assert.equal(q.medianDownMbps, null);
+});

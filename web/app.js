@@ -513,7 +513,7 @@ async function renderHost() {
     }));
     api("GET", `/api/me/hotspots/${h.id}/quality`).then((q) => {
       el.querySelector("[data-quality]").textContent = !q.enough
-        ? t("Guest speed: not enough measurements in the last 7 days yet (needs {n} guests who share network quality).", { n: q.minSessions })
+        ? t("Guest speed: not enough measurements in the last 7 days yet (needs {n} guests in one day who share network quality).", { n: q.minSessions })
         : t("Guests, last 7 days: about {sessions} sessions, typical download {down} Mbit/s, {ok}% connected.", {
           sessions: q.sessions, down: q.medianDownMbps == null ? "—" : q.medianDownMbps.toLocaleString(lang), ok: Math.round(q.successRate * 100) });
     }).catch(() => {});

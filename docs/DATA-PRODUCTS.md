@@ -9,7 +9,7 @@ Defined products, not a feed. Each is a separate licensed API. Potential markets
 | Consumer research | — | Brands, research firms | Answers to surveys people choose to take, each naming its sponsor | Consent purpose only |
 | Campaign measurement | — | Advertisers, venues | Aggregated exposure/conversion | Consent purpose only |
 
-Speed figures, in buyer reports and on the host's own card, count each session once (its own median and success share), so one busy guest can't set them. A speed or latency figure that fewer than 10 sessions measured is `null`, even in a large enough group.
+Speed figures, in buyer reports and on the host's own card, count each session once (its own median and success share), so one busy guest can't set them. A speed or latency figure that fewer than 10 sessions measured on one day is `null`, even in a large enough group. Session ids rotate every UTC day, so the host's 7-day card stays hidden until 10 sessions share one day.
 
 Licensed reports cover finished hours only: the hour in progress appears once it has ended, so repeated requests can't single out a guest who has just arrived. The host's own card includes it.
 
