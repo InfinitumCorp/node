@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 // @ts-ignore: plain ESM browser module
 import { attempt, onSubmit } from "../web/act.js";
+// @ts-ignore: plain ESM browser module
+import { showSaved } from "../web/card.js";
 
 /** Just enough DOM: a button in a row, and whatever gets added after that row. */
 function button() {
@@ -58,4 +60,21 @@ test("pressing Add twice while it runs adds one hotspot, and a refusal is shown"
   finish();
   await settle();
   assert.equal(control.disabled, false);
+});
+
+test("after Save changes the card and its buttons use the saved name and network", () => {
+  const parts: Record<string, { textContent: string }> = { "[data-name]": { textContent: "Old" }, "[data-ssid]": { textContent: "Nøde" } };
+  const fields: Record<string, { value: string }> = { hname: { value: " Cafe " }, ssid: { value: "Cafe Wi-Fi" }, note: { value: "  " } };
+  const card = { querySelector: (s: string) => parts[s], elements: { namedItem: (n: string) => fields[n] } };
+  const h = { id: "hs_1", name: "Old", ssid: "Nøde", note: "" };
+
+  assert.equal(showSaved(card, h, { id: "hs_1", name: "Cafe", ssid: "Cafe Wi-Fi", note: "" }), true);
+  assert.equal(h.name, "Cafe", "Share link and Remove name it correctly");
+  assert.equal(parts["[data-name]"]!.textContent, "Cafe");
+  assert.equal(parts["[data-ssid]"]!.textContent, "Cafe Wi-Fi");
+  assert.equal(fields.hname!.value, "Cafe");
+  assert.equal(fields.note!.value, "");
+
+  assert.equal(showSaved(card, h, { ...h }), false, "saved again unchanged");
+  assert.equal(showSaved(card, h, { ...h, ssid: "Nøde" }), true, "changed back: routers have to switch again");
 });

@@ -1,5 +1,6 @@
 // Nøde web app. No framework; renders three views into <main> from the URL hash.
 import { attempt, onSubmit } from "./act.js";
+import { showSaved } from "./card.js";
 import { placePins, ringKm } from "./radar.js";
 import { bindChoices } from "./choices.js";
 import { speedTest } from "./speed.js";
@@ -445,8 +446,8 @@ async function renderHost() {
     el.className = "card";
     const paused = h.active && h.pausedUntil && h.pausedUntil > Date.now();
     const status = !h.active ? t("Stopped") : paused ? t("Paused until {time}", { time: when(h.pausedUntil) }) : t("Sharing");
-    el.innerHTML = `<div class="row between"><div><strong>${esc(h.name)}</strong> <span class="tag">${esc(t(h.kind))}</span><br>
-      <span class="muted">${esc(status)} · ${esc(h.ssid)}</span></div>
+    el.innerHTML = `<div class="row between"><div><strong data-name>${esc(h.name)}</strong> <span class="tag">${esc(t(h.kind))}</span><br>
+      <span class="muted">${esc(status)} · <span data-ssid>${esc(h.ssid)}</span></span></div>
       <div class="row end">
         ${h.active && !paused ? `<select data-pause aria-label="${esc(t("Pause sharing"))}"><option value="">${t("Pause…")}</option>
           <option value="1">${t("for 1 hour")}</option><option value="3">${t("for 3 hours")}</option><option value="morning">${t("until 8:00 tomorrow")}</option></select>` : ""}
@@ -473,14 +474,12 @@ async function renderHost() {
       else until = Date.now() + Number(v) * 3_600_000;
       if (!(await change(select, { pausedUntil: until }))) select.value = "";
     });
-    el.addEventListener("submit", async (ev) => {
-      ev.preventDefault();
-      const f = el.elements;
-      try {
-        await api("PATCH", `/api/me/hotspots/${h.id}`, { name: f.namedItem("hname").value, ssid: f.namedItem("ssid").value, note: f.namedItem("note").value, limits: readLimits(el) });
-        el.querySelector("[data-out]").textContent = h.kind === "phone" || f.namedItem("ssid").value === h.ssid ? t("Saved.") : t("Saved. Paired routers switch to the new network name within 5 minutes.");
-      }
-      catch (e) { el.querySelector("[data-out]").textContent = e.message; }
+    onSubmit(el, async () => {
+      const f = el.elements, out = el.querySelector("[data-out]");
+      out.textContent = "";
+      const { hotspot } = await api("PATCH", `/api/me/hotspots/${h.id}`, { name: f.namedItem("hname").value, ssid: f.namedItem("ssid").value, note: f.namedItem("note").value, limits: readLimits(el) });
+      const renamed = showSaved(el, h, hotspot);
+      out.textContent = h.kind !== "phone" && renamed ? t("Saved. Paired routers switch to the new network name within 5 minutes.") : t("Saved.");
     });
     el.querySelector("[data-share]").addEventListener("click", async (e) => {
       const url = `${location.origin}/#/spot/${h.id}`, btn = e.currentTarget;
