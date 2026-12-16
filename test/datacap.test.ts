@@ -11,13 +11,13 @@ const script = fileURLToPath(new URL("../firmware/openwrt/nod-limits.sh", import
 const skip = process.platform === "win32" && "needs a POSIX shell";
 const MB = 1_048_576;
 
-function router(t: TestContext) {
+function router(t: TestContext, hours = "") {
   const dir = mkdtempSync(join(tmpdir(), "nod-limits-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const net = join(dir, "br-guest"), bin = join(dir, "bin");
   mkdirSync(bin);
   const stubs = {
-    uci: 'case "$*" in "-q get node.settings.active") echo 1 ;; "-q get node.settings.daily_mb") echo 100 ;; "show wireless") ;; *) exit 1 ;; esac',
+    uci: 'case "$*" in "-q get node.settings.active") echo 1 ;; "-q get node.settings.daily_mb") echo 100 ;; "show wireless") ;; "-q get node.settings.hours") echo "$STUB_HOURS" ;; *) exit 1 ;; esac',
     logger: "exit 0",
     wifi: "exit 0",
   };
@@ -37,8 +37,8 @@ function router(t: TestContext) {
       writeFileSync(join(net, "statistics", "tx_bytes"), "0\n");
     },
     /** One cron run: [state, guest MB today]. */
-    check() {
-      execFileSync("sh", [script], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, NOD_NET: net, NOD_TMP: dir } });
+    check(env: Record<string, string> = {}) {
+      execFileSync("sh", [script], { env: { ...process.env, ...env, PATH: `${bin}:${process.env.PATH}`, STUB_HOURS: hours, NOD_NET: net, NOD_TMP: dir } });
       const [state, , used] = readFileSync(join(dir, "node-state"), "utf8").split("\n");
       return [state, Number(used)];
     },
@@ -81,4 +81,24 @@ test("a new day starts from zero, and an older script's usage file keeps countin
   assert.deepEqual(r.check(), ["sharing", 50]);
   r.bridge({ ifindex: 7, mb: 210 });
   assert.deepEqual(r.check(), ["sharing", 60]);
+});
+
+/** A check run when the router's own clock reads `hour`. The zone is set, not `date`: busybox ash ignores a stand-in. */
+function checkAt(r: ReturnType<typeof router>, hour: number) {
+  for (;;) {
+    const utc = new Date().getUTCHours(), ahead = hour - utc;
+    const out = r.check({ TZ: `TST${ahead < 0 ? "+" : "-"}${Math.abs(ahead)}` });
+    if (new Date().getUTCHours() === utc) return out; // again if the hour turned over meanwhile
+  }
+}
+
+test("sharing hours written with a leading zero mean the same hours", { skip }, (t) => {
+  for (const [hours, hour, state] of [
+    ["08 09", 8, "sharing"], ["08 09", 9, "sharing"], ["8 9", 8, "sharing"], ["00", 0, "sharing"],
+    ["08 09", 18, "outside sharing hours"], ["0", 10, "outside sharing hours"], ["8-20", 9, "outside sharing hours"],
+  ] as const) {
+    const r = router(t, hours);
+    r.bridge({ ifindex: 7, mb: 0 });
+    assert.equal(checkAt(r, hour)[0], state, `hours "${hours}" at ${hour}:00`);
+  }
 });

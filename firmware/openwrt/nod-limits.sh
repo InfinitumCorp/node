@@ -42,7 +42,12 @@ used_mb=$((used / 1048576))
 want=1
 reason=""
 [ "$active" = 1 ] || { want=0; reason="stopped by host"; }
-if [ -n "$hours" ] && ! echo " $hours " | grep -q " $hour "; then want=0; reason="${reason:-outside sharing hours}"; fi
+if [ -n "$hours" ]; then
+  # Compared as numbers: setup accepts "08", and that has to mean 8 o'clock.
+  open=0
+  for h in $hours; do [ "$h" -eq "$hour" ] 2>/dev/null && open=1; done
+  [ "$open" = 1 ] || { want=0; reason="${reason:-outside sharing hours}"; }
+fi
 [ "$used_mb" -lt "$daily_mb" ] || { want=0; reason="${reason:-daily limit reached}"; }
 hottest=""
 for z in /sys/class/thermal/thermal_zone*/temp; do

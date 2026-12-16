@@ -34,6 +34,8 @@ if [ "$MESH" = 1 ] && [ "${#MESH_KEY}" -lt 32 ]; then echo "MESH=1 needs MESH_KE
 [ "$ROLE" != relay ] || [ "$MESH" = 1 ] || { echo "A relay only makes sense with MESH=1" >&2; exit 1; }
 # Check every input before changing anything, so a typo can't leave the router half set up.
 is_uint() { case "$1" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac; }
+# The shell reads a leading zero as octal in sums ("010" would cap guests at 8, "08" would stop setup halfway).
+MAX_MBPS="${MAX_MBPS#"${MAX_MBPS%%[!0]*}"}"
 is_uint "$MAX_MBPS" && [ "$MAX_MBPS" -ge 1 ] && [ "$MAX_MBPS" -le 10000 ] || { echo "MAX_MBPS must be a whole number of Mbit/s from 1 to 10000" >&2; exit 1; }
 is_uint "$DAILY_MB" || { echo "DAILY_MB must be a whole number of MB" >&2; exit 1; }
 for h in $HOURS; do is_uint "$h" && [ "$h" -le 23 ] || { echo "HOURS must be hours from 0 to 23, separated by spaces" >&2; exit 1; }; done
