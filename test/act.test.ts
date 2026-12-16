@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 // @ts-ignore: plain ESM browser module
-import { attempt } from "../web/act.js";
+import { attempt, onSubmit } from "../web/act.js";
 
 /** Just enough DOM: a button in a row, and whatever gets added after that row. */
 function button() {
@@ -37,4 +37,25 @@ test("the offline app holds every module the page imports", () => {
   const imports = [...web("app.js").matchAll(/from "\.(\/[^"]+)"/g)].map((m) => m[1]!);
   assert.ok(imports.includes("/act.js"));
   for (const path of imports) assert.ok(web("sw.js").includes(`"${path}"`), `${path} is missing from the service worker's list`);
+});
+
+test("pressing Add twice while it runs adds one hotspot, and a refusal is shown", async () => {
+  const { control, row } = button();
+  let submit!: (ev: { preventDefault(): void }) => void;
+  const form = { addEventListener: (_: string, f: typeof submit) => { submit = f; }, querySelector: () => control };
+  const press = () => { let held = false; submit({ preventDefault: () => { held = true; } }); assert.ok(held, "the page never reloads"); };
+  let runs = 0, finish!: (e?: Error) => void;
+  onSubmit(form, () => { runs++; return new Promise<void>((ok, no) => { finish = (e) => (e ? no(e) : ok()); }); });
+  const settle = () => new Promise((done) => setImmediate(done));
+
+  press(); press();
+  assert.equal(runs, 1);
+  finish(new Error("An account can have up to 20 hotspots."));
+  await settle();
+  assert.equal(row.nextElementSibling.textContent, "An account can have up to 20 hotspots.");
+  press();
+  assert.equal(runs, 2, "it can be tried again");
+  finish();
+  await settle();
+  assert.equal(control.disabled, false);
 });

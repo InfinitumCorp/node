@@ -79,12 +79,22 @@ export async function verifyCidJwt(
   return claims;
 }
 
+/** The key id a token names, if its header can be read. */
+const keyId = (token: string): unknown => {
+  try {
+    return b64urlJson(token.split(".")[0]!).kid;
+  } catch {
+    return undefined;
+  }
+};
+
 const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 
 /**
  * Checks an access token: offline against the JWKS, then the issuer's userinfo. Answers are cached
  * briefly (by the token's hash, never the token) so a busy web app does not ask the issuer on every
- * poll; a revoked session stops working within `ttlMs`.
+ * poll; a revoked session stops working within `ttlMs`. The keys are kept for 10 minutes, and fetched
+ * again sooner (at most every 30 seconds) for a key id they don't have, so a rotated key works at once.
  */
 export function createCidVerifier(
   opts: { issuer?: string; audience?: string; fetch?: typeof fetch; ttlMs?: number; max?: number; now?: () => number } = {},
@@ -97,13 +107,14 @@ export function createCidVerifier(
   const ttl = opts.ttlMs ?? 60_000;
   const max = opts.max ?? 500;
   const cache = new Map<string, { profile: CidProfile | null; until: number }>();
-  let jwks: { keys: Jwk[]; until: number } | null = null;
-  const keys = async (): Promise<Jwk[]> => {
-    if (jwks && jwks.until > now()) return jwks.keys;
+  let jwks: { keys: Jwk[]; at: number } | null = null;
+  const keys = async (kid: unknown): Promise<Jwk[]> => {
+    const age = jwks ? now() - jwks.at : Infinity;
+    if (jwks && age < 10 * 60_000 && (age < 30_000 || !kid || jwks.keys.some((k) => k.kid === kid))) return jwks.keys;
     const r = await doFetch(`${oidc}/certs`, { headers: { accept: "application/json" } });
     if (!r.ok) throw new Error(`Cumulus ID JWKS answered ${r.status}`);
     const body = (await r.json()) as { keys?: unknown };
-    jwks = { keys: Array.isArray(body.keys) ? (body.keys as Jwk[]) : [], until: now() + 10 * 60_000 };
+    jwks = { keys: Array.isArray(body.keys) ? (body.keys as Jwk[]) : [], at: now() };
     return jwks.keys;
   };
   return async (token) => {
@@ -113,7 +124,7 @@ export function createCidVerifier(
     if (hit && hit.until > now()) return hit.profile;
     let profile: CidProfile | null = null;
     try {
-      const claims = await verifyCidJwt(token, { issuer, audience, typ: "at+jwt", keys: await keys(), now: now() });
+      const claims = await verifyCidJwt(token, { issuer, audience, typ: "at+jwt", keys: await keys(keyId(token)), now: now() });
       if (claims) {
         const r = await doFetch(`${oidc}/userinfo`, { headers: { authorization: `Bearer ${token}`, accept: "application/json" } });
         if (r.ok) {
@@ -127,7 +138,8 @@ export function createCidVerifier(
               name: str(p.name),
             };
           }
-        } else if (r.status >= 500) {
+        } else if (r.status >= 500 || r.status === 429 || r.status === 408) {
+          // Busy or failing, not a refusal: the person is still signed in.
           throw new Error(`Cumulus ID answered ${r.status}`);
         }
       }

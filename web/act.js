@@ -1,3 +1,12 @@
+// A form that creates something (a hotspot): sent once, however often its button is pressed while that runs.
+export function onSubmit(form, action) {
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const button = form.querySelector("button:not([type])");
+    if (!button.disabled) attempt(button, action);
+  });
+}
+
 // A button or menu that changes something on the server. A request that fails (offline, server error) must say
 // so next to the control: silence after "Stop sharing now" reads as "stopped".
 export async function attempt(control, action) {
