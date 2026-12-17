@@ -116,12 +116,27 @@ export function percentile(values: readonly number[], p: number): number | null 
   return s[i]!;
 }
 
-export interface SpeedSample { session: unknown; down_mbps?: unknown; up_mbps?: unknown; latency_ms?: unknown; ok: unknown }
+/**
+ * How many guests a set of samples is sure to stand for: the most distinct sessions on one UTC day.
+ * Session ids rotate daily, so ids from different days may be the same person again.
+ */
+export function guestFloor(samples: readonly SpeedSample[]): number {
+  const days = new Map<number, Set<string>>();
+  for (const s of samples) {
+    const day = Math.floor(Number(s.hour ?? 0) / 86_400_000);
+    let ids = days.get(day);
+    if (!ids) days.set(day, (ids = new Set()));
+    ids.add(String(s.session));
+  }
+  return Math.max(0, ...[...days.values()].map((ids) => ids.size));
+}
+
+export interface SpeedSample { hour?: unknown; session: unknown; down_mbps?: unknown; up_mbps?: unknown; latency_ms?: unknown; ok: unknown }
 
 /**
  * The speed figures of one report group. Each session counts once, with its own median and success share,
  * so a guest who measures often can't set the group's figures. A figure that fewer than MIN_GROUP sessions
- * measured is null: the group being large enough doesn't make one person's reading publishable.
+ * measured on one day is null: the group being large enough doesn't make one person's reading publishable.
  */
 export function speedFigures(samples: readonly SpeedSample[]) {
   const bySession = new Map<string, SpeedSample[]>();
@@ -132,7 +147,7 @@ export function speedFigures(samples: readonly SpeedSample[]) {
   const sessions = [...bySession.values()];
   const figure = (column: "down_mbps" | "up_mbps" | "latency_ms", p: number) => {
     const values = sessions.flatMap((own) => percentile(own.filter((s) => s[column] != null).map((s) => Number(s[column])), 50) ?? []);
-    return values.length < MIN_GROUP ? null : percentile(values, p);
+    return guestFloor(samples.filter((s) => s[column] != null)) < MIN_GROUP ? null : percentile(values, p);
   };
   const ok = sessions.reduce((sum, own) => sum + own.reduce((n, s) => n + Number(s.ok), 0) / own.length, 0);
   return {

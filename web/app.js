@@ -1,8 +1,10 @@
 // Nøde web app. No framework; renders three views into <main> from the URL hash.
 import { attempt, onSubmit } from "./act.js";
+import { showSaved } from "./card.js";
 import { placePins, ringKm } from "./radar.js";
 import { bindChoices } from "./choices.js";
 import { speedTest } from "./speed.js";
+import { viewGuard, viewName } from "./nav.js";
 import { hourRanges } from "./hours.js";
 import { LANGS, apiError, choose, lang, routerState, setup, t, tIn } from "./i18n.js";
 import qrcode from "./qrcode.vendor.js";
@@ -13,6 +15,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 
 let config = { cidIssuer: "https://id.cumuluscloud.app", cidClient: "node", lang: null };
 let me = null;
+const begin = viewGuard(() => location.hash);
 
 const token = () => (window.CumulusID && window.CumulusID.token()) || null;
 
@@ -190,7 +193,9 @@ async function measure(hotspot, button) {
 
 // ---------- Privacy ----------
 async function renderPrivacy() {
+  const current = begin("privacy");
   const [{ purposes }, { jurisdictions }] = await Promise.all([api("GET", "/api/purposes"), api("GET", "/api/jurisdictions")]);
+  if (!current()) return;
   if (!me) {
     view.innerHTML = `<section class="card"><h2>${t("What Nøde collects")}</h2><ul class="list">${purposes.map((p) => `<li><div><strong>${esc(t(p.title))}</strong><br><span class="muted">${esc(t(p.summary))}</span></div><span class="tag">${p.necessary ? t("needed") : t("your choice")}</span></li>`).join("")}</ul></section>`;
     view.append(signInCard());
@@ -386,6 +391,8 @@ function wireRouters(el, h) {
 }
 
 async function renderHost() {
+  const current = begin("host");
+  if (!current()) return;
   if (!me) {
     view.innerHTML = `<section class="card"><h2>${t("Host Nøde")}</h2><p class="muted">${t("Share part of your connection with neighbours or customers, within limits you set. It's separate from using Nøde.")}</p></section>`;
     view.append(signInCard());
@@ -409,9 +416,11 @@ async function renderHost() {
   }
   const { hotspots } = await api("GET", "/api/me/hotspots");
   const anyActive = hotspots.some((h) => h.active);
+  const battery = await batteryNote();
+  if (!current()) return;
   view.innerHTML = `
     ${anyActive ? `<section class="card center"><button class="stop" id="stopall">${t("Stop sharing now")}</button><p class="fine">${t("Stops every hotspot you run, immediately.")}</p></section>` : ""}
-    <section class="card"><h2>${t("Your hotspots")}</h2><p class="muted" id="week" aria-live="polite"></p>${await batteryNote()}
+    <section class="card"><h2>${t("Your hotspots")}</h2><p class="muted" id="week" aria-live="polite"></p>${battery}
       ${hotspots.length ? "" : `<p class="muted">${t("None yet. Add your home router, venue Wi-Fi or a Nøde device below.")}</p>`}
       <div id="spots"></div></section>
     <section class="card"><h3>${t("Add a hotspot")}</h3>
@@ -445,8 +454,8 @@ async function renderHost() {
     el.className = "card";
     const paused = h.active && h.pausedUntil && h.pausedUntil > Date.now();
     const status = !h.active ? t("Stopped") : paused ? t("Paused until {time}", { time: when(h.pausedUntil) }) : t("Sharing");
-    el.innerHTML = `<div class="row between"><div><strong>${esc(h.name)}</strong> <span class="tag">${esc(t(h.kind))}</span><br>
-      <span class="muted">${esc(status)} · ${esc(h.ssid)}</span></div>
+    el.innerHTML = `<div class="row between"><div><strong data-name>${esc(h.name)}</strong> <span class="tag">${esc(t(h.kind))}</span><br>
+      <span class="muted">${esc(status)} · <span data-ssid>${esc(h.ssid)}</span></span></div>
       <div class="row end">
         ${h.active && !paused ? `<select data-pause aria-label="${esc(t("Pause sharing"))}"><option value="">${t("Pause…")}</option>
           <option value="1">${t("for 1 hour")}</option><option value="3">${t("for 3 hours")}</option><option value="morning">${t("until 8:00 tomorrow")}</option></select>` : ""}
@@ -473,14 +482,12 @@ async function renderHost() {
       else until = Date.now() + Number(v) * 3_600_000;
       if (!(await change(select, { pausedUntil: until }))) select.value = "";
     });
-    el.addEventListener("submit", async (ev) => {
-      ev.preventDefault();
-      const f = el.elements;
-      try {
-        await api("PATCH", `/api/me/hotspots/${h.id}`, { name: f.namedItem("hname").value, ssid: f.namedItem("ssid").value, note: f.namedItem("note").value, limits: readLimits(el) });
-        el.querySelector("[data-out]").textContent = h.kind === "phone" || f.namedItem("ssid").value === h.ssid ? t("Saved.") : t("Saved. Paired routers switch to the new network name within 5 minutes.");
-      }
-      catch (e) { el.querySelector("[data-out]").textContent = e.message; }
+    onSubmit(el, async () => {
+      const f = el.elements, out = el.querySelector("[data-out]");
+      out.textContent = "";
+      const { hotspot } = await api("PATCH", `/api/me/hotspots/${h.id}`, { name: f.namedItem("hname").value, ssid: f.namedItem("ssid").value, note: f.namedItem("note").value, limits: readLimits(el) });
+      const renamed = showSaved(el, h, hotspot);
+      out.textContent = h.kind !== "phone" && renamed ? t("Saved. Paired routers switch to the new network name within 5 minutes.") : t("Saved.");
     });
     el.querySelector("[data-share]").addEventListener("click", async (e) => {
       const url = `${location.origin}/#/spot/${h.id}`, btn = e.currentTarget;
@@ -514,7 +521,7 @@ async function renderHost() {
     }));
     api("GET", `/api/me/hotspots/${h.id}/quality`).then((q) => {
       el.querySelector("[data-quality]").textContent = !q.enough
-        ? t("Guest speed: not enough measurements in the last 7 days yet (needs {n} guests who share network quality).", { n: q.minSessions })
+        ? t("Guest speed: not enough measurements in the last 7 days yet (needs {n} guests in one day who share network quality).", { n: q.minSessions })
         : t("Guests, last 7 days: about {sessions} sessions, typical download {down} Mbit/s, {ok}% connected.", {
           sessions: q.sessions, down: q.medianDownMbps == null ? "—" : q.medianDownMbps.toLocaleString(lang), ok: Math.round(q.successRate * 100) });
     }).catch(() => {});
@@ -580,9 +587,11 @@ function qrSvg(text) {
 }
 
 async function renderSign() {
+  const current = begin("sign");
   const hid = (location.hash.match(/^#\/sign\/(hs_[A-Za-z0-9_-]+)/) || [])[1];
   if (!me) { view.innerHTML = ""; view.append(signInCard()); return; }
   const { hotspots } = await api("GET", "/api/me/hotspots");
+  if (!current()) return;
   const h = hotspots.find((x) => x.id === hid);
   if (!h) { view.innerHTML = `<section class="card"><p class="error">${t("No such hotspot.")}</p><a href="#/host">${t("Back to your hotspots")}</a></section>`; return; }
   const url = `${location.origin}/#/spot/${h.id}`;
@@ -620,10 +629,12 @@ async function renderSign() {
 
 /** The page a sign's QR code opens: one hotspot's network and status, with nothing about where it is. */
 async function renderSpot() {
+  const current = begin("spot");
   const hid = (location.hash.match(/^#\/spot\/(hs_[A-Za-z0-9_-]+)/) || [])[1];
   let h;
   try { ({ hotspot: h } = await api("GET", `/api/hotspots/${hid}`)); }
-  catch { view.innerHTML = `<section class="card"><p class="error">${t("No such hotspot.")}</p><a href="#/find">${t("Find free Wi-Fi near you")}</a></section>`; return; }
+  catch { if (current()) view.innerHTML = `<section class="card"><p class="error">${t("No such hotspot.")}</p><a href="#/find">${t("Find free Wi-Fi near you")}</a></section>`; return; }
+  if (!current()) return;
   const status = {
     sharing: t("Sharing now"),
     paused: t("Paused until {time}", { time: new Date(h.pausedUntil).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) }),
@@ -656,12 +667,17 @@ document.addEventListener("click", (e) => {
 });
 
 const VIEWS = { find: renderFind, privacy: renderPrivacy, host: renderHost, sign: renderSign, spot: renderSpot };
+let routes = 0;
 async function route() {
-  const name = (location.hash.match(/^#\/(\w+)/) || [])[1] || "find";
+  const mine = ++routes, name = viewName(location.hash);
   const render = VIEWS[name] || renderFind;
   const tab = name === "sign" ? "host" : name === "spot" ? "find" : name;
   document.querySelectorAll(".tabs a").forEach((a) => (a.dataset.tab === tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
-  try { await render(); } catch (e) { view.innerHTML = `<section class="card"><p class="error">${esc(e.message)}</p></section>`; }
+  let failed = null;
+  try { await render(); } catch (e) { failed = e; }
+  // Moved on while this view was loading: its error and title aren't for the one now open.
+  if (mine !== routes) return;
+  if (failed) view.innerHTML = `<section class="card"><p class="error">${esc(failed.message)}</p></section>`;
   // The tab title follows the view; a hotspot page uses the hotspot's name.
   const titles = { find: t("Find Wi-Fi"), privacy: t("Your data"), host: t("Host"), sign: t("Print a sign") };
   const heading = name === "spot" ? view.querySelector("h2")?.textContent : titles[name] ?? titles.find;

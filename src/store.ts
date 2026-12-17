@@ -1,6 +1,6 @@
 import type { LedgerEntry, Purpose } from "./consent.ts";
 import { INFO_PURPOSE, openField, sealField } from "./crypt.ts";
-import { MIN_GROUP, distanceKm, firstOfLastDays, geohash, geohashCenter, hourOf, roundCount, speedFigures, suppress, type SpeedSample } from "./privacy.ts";
+import { MIN_GROUP, distanceKm, firstOfLastDays, geohash, geohashCenter, guestFloor, hourOf, roundCount, speedFigures, suppress, type SpeedSample } from "./privacy.ts";
 import { SCHEMA, type Sql } from "./sql.ts";
 
 /**
@@ -500,13 +500,13 @@ export function openStore(sql: Sql, env: Record<string, unknown> = {}) {
     /**
      * A host's view of their own hotspot: guests' measured speed over a period, as one group.
      * Like every report here, the period is the hourly buckets in [hourOf(from), to).
-     * Under MIN_GROUP sessions nothing is shown, the same rule as the licensed reports.
+     * Under MIN_GROUP sessions on any one day nothing is shown: ids rotate daily, so a week's ids aren't a week's guests.
      */
     async hotspotQuality(hotspot: string, from: number, to: number) {
       await init();
-      const rows = await sql.all("SELECT session, down_mbps, latency_ms, ok FROM quality_samples WHERE hotspot = ? AND hour >= ? AND hour < ?", hotspot, hourOf(from), to);
+      const rows = await sql.all("SELECT hour, session, down_mbps, latency_ms, ok FROM quality_samples WHERE hotspot = ? AND hour >= ? AND hour < ?", hotspot, hourOf(from), to);
       const sessions = new Set(rows.map((r) => String(r.session))).size;
-      if (sessions < MIN_GROUP) return { enough: false as const, minSessions: MIN_GROUP };
+      if (guestFloor(rows as unknown as SpeedSample[]) < MIN_GROUP) return { enough: false as const, minSessions: MIN_GROUP };
       const { medianDownMbps, p90LatencyMs, successRate } = speedFigures(rows as unknown as SpeedSample[]);
       return { enough: true as const, sessions: roundCount(sessions), medianDownMbps, p90LatencyMs, successRate: successRate! };
     },

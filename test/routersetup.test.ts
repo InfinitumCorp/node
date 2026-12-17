@@ -46,6 +46,8 @@ function router(t: TestContext) {
   const read = (): Record<string, string> => Object.fromEntries(readFileSync(uciFile, "utf8").split("\n").filter(Boolean)
     .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
   return {
+    /** The router has sqm-scripts installed. */
+    sqm() { writeFileSync(join(etc, "config", "sqm"), ""); },
     set(key: string, value: string) { appendFileSync(uciFile, `${key}=${value}\n`); },
     setup(vars: Record<string, string> = {}): Record<string, string> {
       execFileSync("sh", [setup], { env: { PATH: `${bin}:${process.env.PATH}`, STUB_UCI: uciFile, ...vars }, stdio: "pipe" });
@@ -64,4 +66,15 @@ test("running setup again keeps the router's key, app address and auto-update sw
   assert.equal(again["node.settings.key"], "nr_testkeytestkeytestkey00");
   assert.equal(again["node.settings.api"], "https://node-ru.infinitumcorporation.ai");
   assert.equal(again["node.settings.daily_mb"], "900");
+});
+
+test("a speed cap written with a leading zero is read as the same number, not as octal", { skip }, (t) => {
+  for (const [typed, mbps] of [["010", "10"], ["08", "8"]] as const) {
+    const r = router(t);
+    r.sqm();
+    const after = r.setup({ MAX_MBPS: typed });
+    assert.equal(after["node.settings.max_mbps"], mbps);
+    assert.equal(after["sqm.node_guest.download"], `${mbps}000`);
+    assert.equal(after["sqm.node_guest.upload"], `${mbps}000`);
+  }
 });
