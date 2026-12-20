@@ -5,6 +5,7 @@
 import { OntologyRegistry } from "./registry.ts";
 import { MetricEngine } from "./metrics.ts";
 import type { OntologyStore } from "./store.ts";
+import { LineageGraph } from "./lineage.ts";
 
 export const DOMAIN_VERSION = 1;
 
@@ -111,5 +112,33 @@ export async function openDomain(storeFactory: (r: OntologyRegistry) => Ontology
   await store.init();
   const metrics = new MetricEngine(store);
   registerDomainMetrics(metrics);
-  return { registry, store, metrics };
+  const lineage = new LineageGraph(registry, store.sql, store.now);
+  await lineage.init();
+  await registerDomainLineage(lineage);
+  return { registry, store, metrics, lineage };
+}
+
+/**
+ * Declared provenance for the Nøde domain: which product tables and ingest paths feed which ontology
+ * fields, and which consumers read which metrics. Registry-derived edges (field -> object, field -> metric,
+ * link -> metric, object -> action) are added by syncFromRegistry so they cannot drift.
+ */
+export const DOMAIN_LINEAGE: { from: string; to: string; relation: string; meta?: Record<string, unknown> }[] = [
+  { from: "source:d1.routers", to: "transform:router_status_ingest", relation: "feeds" },
+  { from: "transform:router_status_ingest", to: "field:Node.state", relation: "derives" },
+  { from: "transform:router_status_ingest", to: "field:Node.area", relation: "derives" },
+  { from: "source:d1.quality_samples", to: "transform:telemetry_ingest", relation: "feeds" },
+  { from: "transform:telemetry_ingest", to: "field:HealthCheck.ok", relation: "derives" },
+  { from: "transform:telemetry_ingest", to: "field:HealthCheck.latency_ms", relation: "derives" },
+  { from: "transform:telemetry_ingest", to: "field:HealthCheck.at", relation: "derives" },
+  { from: "metric:uptime", to: "consumer:api.reports.connectivity", relation: "reads" },
+  { from: "metric:latency", to: "consumer:api.reports.connectivity", relation: "reads" },
+  { from: "metric:uptime", to: "agent:ontology_agent", relation: "reads" },
+  { from: "metric:latency", to: "agent:ontology_agent", relation: "reads" },
+  { from: "metric:peer_count", to: "agent:ontology_agent", relation: "reads" },
+];
+
+export async function registerDomainLineage(g: LineageGraph): Promise<void> {
+  await g.syncFromRegistry();
+  for (const e of DOMAIN_LINEAGE) await g.addEdge(e.from, e.to, { relation: e.relation, recordedBy: "domain" });
 }
