@@ -8,6 +8,7 @@ import { createApp, PAGE_HEADERS, type Options } from "./app.ts";
 import { nodeSqlite } from "./sqlite-node.ts";
 import { openStore, type Store } from "./store.ts";
 import { pruneExpiredSafely, sweepUnconsentedHotspots } from "./sweep.ts";
+import { ontologyFromEnv } from "./ontology/wire.ts";
 
 const WEB = fileURLToPath(new URL("../web/", import.meta.url));
 const TYPES: Record<string, string> = {
@@ -61,8 +62,14 @@ async function serveStatic(res: ServerResponse, path: string) {
 
 export function createNodeHandler(opts: Partial<Options> = {}) {
   const env = opts.env ?? process.env;
-  const store = opts.store ?? openStore(nodeSqlite(process.env.NODE_DB ?? "node.db"), env);
-  const handle = createApp({ ...opts, store, env });
+  let store = opts.store;
+  let ontology = opts.ontology;
+  if (!store) {
+    const sql = nodeSqlite(process.env.NODE_DB ?? "node.db");
+    store = openStore(sql, env);
+    ontology ??= ontologyFromEnv(sql, env); // same database file; off unless ONTOLOGY_PRINCIPALS is set
+  }
+  const handle = createApp({ ...opts, store, env, ontology });
   return async (req: IncomingMessage, res: ServerResponse) => {
     try {
       const r = await handle(await toRequest(req));
@@ -93,11 +100,12 @@ export function createNodeHandler(opts: Partial<Options> = {}) {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const port = Number(process.env.PORT ?? 8080);
-  const store = openStore(nodeSqlite(process.env.NODE_DB ?? "node.db"), process.env);
+  const sql = nodeSqlite(process.env.NODE_DB ?? "node.db");
+  const store = openStore(sql, process.env);
   sweepUnconsentedHotspots(store).then(
     (r) => r.hotspots && console.warn(`node: switched off ${r.hotspots} hotspot(s) of ${r.owners} host(s) without hosting consent`),
     (e) => console.error("node: consent sweep failed", e instanceof Error ? e.message : e),
   );
   scheduleRetention(store);
-  createServer(createNodeHandler({ store })).listen(port, () => console.log(`Nøde listening on http://localhost:${port}`));
+  createServer(createNodeHandler({ store, ontology: ontologyFromEnv(sql, process.env) })).listen(port, () => console.log(`Nøde listening on http://localhost:${port}`));
 }

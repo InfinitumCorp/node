@@ -2,6 +2,7 @@ import { CidUnavailable, cidIssuer, createCidVerifier, type CidVerifier } from "
 import { JURISDICTIONS, POLICY_VERSION, PURPOSES, currentConsent, isPurpose, jurisdiction } from "./consent.ts";
 import { AREA, distanceKm, firstOfLastDays, geohashNeighbourhood, hourOf, lastDaysWindow } from "./privacy.ts";
 import { HOTSPOT_KINDS, PROBLEMS, type HostLimits, type HotspotKind, type Problem, type Store } from "./store.ts";
+import type { OntologyHandler } from "./ontology/wire.ts";
 
 /**
  * Nøde API, on standard Request/Response so it runs on Cloudflare Workers and on Node.
@@ -33,6 +34,7 @@ import { HOTSPOT_KINDS, PROBLEMS, type HostLimits, type HotspotKind, type Proble
  *   POST /api/telemetry                  anonymous: { hotspot, session, kind: "quality"|"visit"|"problem", ... }
  *   GET  /api/reports/connectivity?area&from&to       (buyer key) aggregated, small groups suppressed
  *   GET  /api/reports/venue-activity?hotspot&from&to  (buyer key)
+ *   *    /api/ontology/*                  (ontology key) governed ontology query/action surface, see src/ontology/api.ts
  */
 
 export interface Options {
@@ -48,6 +50,11 @@ export interface Options {
    *   router  per paired router, on /api/router/* (a router checks in every 5 minutes)
    */
   limits?: { ip?: Limiter; hotspot?: Limiter; router?: Limiter };
+  /**
+   * The ontology query/action surface (src/ontology/api.ts; built from ONTOLOGY_PRINCIPALS by src/ontology/wire.ts).
+   * Without it /api/ontology/* answers 404.
+   */
+  ontology?: OntologyHandler;
 }
 
 export type Limiter = (key: string) => Promise<boolean>;
@@ -232,6 +239,10 @@ export function createApp(opts: Options) {
         ? str("CID_MIRROR_ISSUER") || "https://ru.id.cumuluscloud.app"
         : str("CID_PUBLIC_ISSUER") || "https://id.cumuluscloud.app";
       return json(200, { cidIssuer, cidClient: "node", policy: POLICY_VERSION, lang: mirrored ? "ru" : null });
+    }
+    if (path.startsWith("/api/ontology/")) {
+      if (!opts.ontology) throw new HttpError(404, "Not found.");
+      return (await opts.ontology.handle(req, url, () => body(req, 16_384)))!;
     }
     if (path === "/api/purposes" && m === "GET") return json(200, { policy: POLICY_VERSION, purposes: PURPOSES });
     if (path === "/api/jurisdictions" && m === "GET") return json(200, { jurisdictions: JURISDICTIONS });
