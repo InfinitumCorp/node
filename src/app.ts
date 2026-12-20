@@ -2,7 +2,7 @@ import { CidUnavailable, cidIssuer, createCidVerifier, type CidVerifier } from "
 import { JURISDICTIONS, POLICY_VERSION, PURPOSES, currentConsent, isPurpose, jurisdiction } from "./consent.ts";
 import { AREA, distanceKm, firstOfLastDays, geohashNeighbourhood, hourOf, lastDaysWindow } from "./privacy.ts";
 import { HOTSPOT_KINDS, PROBLEMS, type HostLimits, type HotspotKind, type Problem, type Store } from "./store.ts";
-import type { OntologyApi } from "./ontology/api.ts";
+import type { OntologyHandler } from "./ontology/wire.ts";
 
 /**
  * Nøde API, on standard Request/Response so it runs on Cloudflare Workers and on Node.
@@ -50,8 +50,11 @@ export interface Options {
    *   router  per paired router, on /api/router/* (a router checks in every 5 minutes)
    */
   limits?: { ip?: Limiter; hotspot?: Limiter; router?: Limiter };
-  /** The ontology query/action surface (src/ontology/api.ts). Without it /api/ontology/* answers 404. */
-  ontology?: OntologyApi;
+  /**
+   * The ontology query/action surface (src/ontology/api.ts; built from ONTOLOGY_PRINCIPALS by src/ontology/wire.ts).
+   * Without it /api/ontology/* answers 404.
+   */
+  ontology?: OntologyHandler;
 }
 
 export type Limiter = (key: string) => Promise<boolean>;

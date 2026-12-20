@@ -5,6 +5,7 @@ import { createApp } from "./app.ts";
 import { d1, type D1Like } from "./sql.ts";
 import { openStore, type Store } from "./store.ts";
 import { pruneExpiredSafely, sweepUnconsentedHotspots } from "./sweep.ts";
+import { ontologyFromEnv } from "./ontology/wire.ts";
 
 interface Env {
   DB: D1Like;
@@ -14,6 +15,8 @@ interface Env {
   TELEMETRY_IP?: RateLimit;
   TELEMETRY_HOTSPOT?: RateLimit;
   ROUTER_LIMIT?: RateLimit;
+  /** Secret: JSON of { "<sha256 of key>": { id, roles, attrs? } }. Unset = /api/ontology/* answers 404. */
+  ONTOLOGY_PRINCIPALS?: string;
 }
 
 interface RateLimit { limit(o: { key: string }): Promise<{ success: boolean }> }
@@ -33,12 +36,24 @@ async function sweep(store: Store) {
   }
 }
 
+/** The ontology surface, or off (404) with a log line if ONTOLOGY_PRINCIPALS is invalid; the rest of the API keeps serving. */
+function ontologyOrOff(sql: ReturnType<typeof d1>, env: Env) {
+  try {
+    return ontologyFromEnv(sql, env as unknown as Record<string, unknown>);
+  } catch (e) {
+    console.error("node: ontology disabled:", e instanceof Error ? e.message : e);
+    return undefined;
+  }
+}
+
 export default {
   async fetch(req: Request, env: Env, ctx?: Ctx): Promise<Response> {
     if (!cached || cached.db !== env.DB) {
-      const store = openStore(d1(env.DB), env as unknown as Record<string, unknown>);
+      const sql = d1(env.DB);
+      const store = openStore(sql, env as unknown as Record<string, unknown>);
       cached = { db: env.DB, store, handle: createApp({
         store, env: env as unknown as Record<string, unknown>,
+        ontology: ontologyOrOff(sql, env),
         limits: { ip: limiter(env.TELEMETRY_IP), hotspot: limiter(env.TELEMETRY_HOTSPOT), router: limiter(env.ROUTER_LIMIT) },
       }) };
       // Once per isolate, after the response: a cheap consent check over active hotspots only.
