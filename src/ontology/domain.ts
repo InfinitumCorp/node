@@ -1,0 +1,115 @@
+/**
+ * The Nøde network's own ontology: the object, link, metric and action types the product actually has.
+ * Defined once here so agents and dashboards read the same meaning of "uptime", "latency" and "peer count".
+ */
+import { OntologyRegistry } from "./registry.ts";
+import { MetricEngine } from "./metrics.ts";
+import type { OntologyStore } from "./store.ts";
+
+export const DOMAIN_VERSION = 1;
+
+/** Register object, link and action types. Metrics are registered via registerDomainMetrics (compiled). */
+export function registerDomainTypes(r: OntologyRegistry): OntologyRegistry {
+  const meta = { owner: "node-network", domainVersion: DOMAIN_VERSION };
+  r.registerObjectType({ id: "Tenant", name: "Tenant", schemaVersion: 1, primaryKey: "id", metadata: { ...meta, tags: ["account"] },
+    properties: {
+      id: { type: "string", required: true },
+      name: { type: "string", required: true },
+      jurisdiction: { type: "string", description: "Legal jurisdiction code, e.g. EU, UK, US-CA, OTHER" },
+    } });
+  r.registerObjectType({ id: "Node", name: "Node", schemaVersion: 1, primaryKey: "id", metadata: { ...meta, tags: ["infrastructure"] },
+    properties: {
+      id: { type: "string", required: true },
+      tenant_id: { type: "string", required: true },
+      area: { type: "string", description: "Coarse area code; never a precise location" },
+      kind: { type: "string", description: "gateway | host" },
+      state: { type: "string", description: "online | draining | offline" },
+      firmware: { type: "string" },
+      registered_at: { type: "number" },
+    } });
+  r.registerObjectType({ id: "Peer", name: "Peer", schemaVersion: 1, primaryKey: "id", metadata: { ...meta, tags: ["infrastructure"] },
+    properties: {
+      id: { type: "string", required: true },
+      node_id: { type: "string", required: true },
+      remote_node_id: { type: "string", required: true },
+      rtt_ms: { type: "number" },
+      established_at: { type: "number" },
+    } });
+  r.registerObjectType({ id: "Service", name: "Service", schemaVersion: 1, primaryKey: "id", metadata: { ...meta, tags: ["workload"] },
+    properties: {
+      id: { type: "string", required: true },
+      node_id: { type: "string", required: true },
+      name: { type: "string", required: true },
+      status: { type: "string", description: "running | stopped | restarting" },
+      restarts: { type: "number" },
+    } });
+  r.registerObjectType({ id: "Route", name: "Route", schemaVersion: 1, primaryKey: "id", metadata: { ...meta, tags: ["workload"] },
+    properties: {
+      id: { type: "string", required: true },
+      service_id: { type: "string", required: true },
+      path: { type: "string", required: true },
+      method: { type: "string" },
+      public: { type: "boolean" },
+    } });
+  r.registerObjectType({ id: "HealthCheck", name: "HealthCheck", schemaVersion: 1, primaryKey: "id", metadata: { ...meta, tags: ["telemetry"] },
+    properties: {
+      id: { type: "string", required: true },
+      node_id: { type: "string", required: true },
+      service_id: { type: "string" },
+      at: { type: "number", required: true },
+      ok: { type: "boolean", required: true },
+      latency_ms: { type: "number" },
+    } });
+
+  r.registerLinkType({ id: "Node-peers_with-Node", name: "peers with", sourceTypeId: "Node", targetTypeId: "Node", cardinality: "many-to-many",
+    description: "Mesh adjacency between two nodes" });
+  r.registerLinkType({ id: "Node-hosts-Service", name: "hosts", sourceTypeId: "Node", targetTypeId: "Service", cardinality: "one-to-many",
+    description: "A service runs on exactly one node" });
+  r.registerLinkType({ id: "Service-exposes-Route", name: "exposes", sourceTypeId: "Service", targetTypeId: "Route", cardinality: "one-to-many",
+    description: "A route is served by exactly one service" });
+  r.registerLinkType({ id: "Tenant-owns-Node", name: "owns", sourceTypeId: "Tenant", targetTypeId: "Node", cardinality: "one-to-many" });
+  r.registerLinkType({ id: "Node-checked_by-HealthCheck", name: "checked by", sourceTypeId: "Node", targetTypeId: "HealthCheck", cardinality: "one-to-many" });
+
+  r.registerActionType({ id: "register_node", name: "Register node", targetTypeId: "Node",
+    parameters: { id: { type: "string", required: true }, tenant_id: { type: "string", required: true },
+      area: { type: "string" }, kind: { type: "string", required: true } },
+    preconditions: ["node_not_registered", "tenant_exists"], description: "Add a gateway or host node to a tenant" });
+  r.registerActionType({ id: "drain_node", name: "Drain node", targetTypeId: "Node",
+    parameters: { id: { type: "string", required: true }, reason: { type: "string" } },
+    preconditions: ["node_exists", "node_online"], description: "Stop routing new sessions to a node" });
+  r.registerActionType({ id: "restart_service", name: "Restart service", targetTypeId: "Service",
+    parameters: { id: { type: "string", required: true } },
+    preconditions: ["service_exists"], description: "Restart one service on its node" });
+  return r;
+}
+
+/** The governed KPIs. Each has exactly one canonical computation. */
+export const DOMAIN_METRICS = [
+  { id: "uptime", name: "Uptime", targetTypeId: "HealthCheck", computation: "ratio(ok)",
+    description: "Share of health checks that passed (0..1). Group by node_id for per-node uptime." },
+  { id: "latency", name: "Latency (ms)", targetTypeId: "HealthCheck", computation: "avg(latency_ms)",
+    description: "Mean health-check latency in milliseconds." },
+  { id: "peer_count", name: "Peer count", targetTypeId: "Node", computation: "sum(degree(Node-peers_with-Node))",
+    description: "Mesh links per node. Group by id for per-node peer count; ungrouped counts each link from both ends." },
+  { id: "node_count", name: "Node count", targetTypeId: "Node", computation: "count(*)" },
+  { id: "service_restarts", name: "Service restarts", targetTypeId: "Service", computation: "sum(restarts)" },
+];
+
+export function registerDomainMetrics(engine: MetricEngine): void {
+  for (const m of DOMAIN_METRICS) engine.define(m);
+}
+
+/** A ready-to-use registry with the full Nøde domain. */
+export function domainRegistry(): OntologyRegistry {
+  return registerDomainTypes(new OntologyRegistry());
+}
+
+/** Store + metric engine wired to the domain, schema created. */
+export async function openDomain(storeFactory: (r: OntologyRegistry) => OntologyStore) {
+  const registry = domainRegistry();
+  const store = storeFactory(registry);
+  await store.init();
+  const metrics = new MetricEngine(store);
+  registerDomainMetrics(metrics);
+  return { registry, store, metrics };
+}
