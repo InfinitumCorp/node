@@ -6,6 +6,7 @@ import { OntologyRegistry } from "./registry.ts";
 import { MetricEngine } from "./metrics.ts";
 import type { OntologyStore } from "./store.ts";
 import { LineageGraph } from "./lineage.ts";
+import { ActionEngine, AuditLog, mergeData, type ActionContext } from "./actions.ts";
 
 export const DOMAIN_VERSION = 1;
 
@@ -115,7 +116,84 @@ export async function openDomain(storeFactory: (r: OntologyRegistry) => Ontology
   const lineage = new LineageGraph(registry, store.sql, store.now);
   await lineage.init();
   await registerDomainLineage(lineage);
-  return { registry, store, metrics, lineage };
+  const audit = new AuditLog(store.sql, store.now);
+  await audit.init();
+  const actions = new ActionEngine(store, audit);
+  bindDomainActions(actions);
+  return { registry, store, metrics, lineage, audit, actions };
+}
+
+const pkParam = (ctx: ActionContext) => String(ctx.params.id);
+
+/**
+ * Executors, preconditions and policies for the Nøde action types.
+ * Roles: admin (everything), operator (register/drain/restart in own tenant), provisioner (register_node in own
+ * tenant, but may not set a node's area), agent (restart_service in own tenant). Viewers have no action rights.
+ */
+export function bindDomainActions(engine: ActionEngine): void {
+  const node = (ctx: ActionContext) => ctx.store.getObject("Node", pkParam(ctx));
+  const service = (ctx: ActionContext) => ctx.store.getObject("Service", pkParam(ctx));
+
+  engine.definePrecondition("node_not_registered", async (ctx) => ((await node(ctx)) ? `node ${pkParam(ctx)} already registered` : null));
+  engine.definePrecondition("tenant_exists", async (ctx) =>
+    ((await ctx.store.getObject("Tenant", String(ctx.params.tenant_id))) ? null : `tenant ${String(ctx.params.tenant_id)} not found`));
+  engine.definePrecondition("node_exists", async (ctx) => ((await node(ctx)) ? null : `node ${pkParam(ctx)} not found`));
+  engine.definePrecondition("node_online", async (ctx) => {
+    const n = await node(ctx);
+    if (!n) return null; // reported by node_exists
+    return n.data.state === "online" ? null : `node ${pkParam(ctx)} is ${String(n.data.state ?? "unknown")}, not online`;
+  });
+  engine.definePrecondition("service_exists", async (ctx) => ((await service(ctx)) ? null : `service ${pkParam(ctx)} not found`));
+
+  engine.bind("register_node", {
+    policy: { roles: ["operator", "provisioner"], tenantScoped: true, columns: { area: ["operator"] } },
+    enums: { kind: ["gateway", "host"] },
+    executor: {
+      target: (p) => ({ typeId: "Node", pk: String(p.id) }),
+      tenantOf: async (ctx) => String(ctx.params.tenant_id),
+      plan: async (ctx) => {
+        const p = ctx.params;
+        const after: Record<string, unknown> = { id: String(p.id), tenant_id: String(p.tenant_id), kind: p.kind, state: "online",
+          registered_at: ctx.now() };
+        if (typeof p.area === "string") after.area = p.area.slice(0, 5); // coarse area only, never a precise location
+        return [
+          { op: "put", typeId: "Node", pk: String(p.id), before: null, after },
+          { op: "link", linkTypeId: "Tenant-owns-Node", sourcePk: String(p.tenant_id), targetPk: String(p.id) },
+        ];
+      },
+    },
+  });
+
+  engine.bind("drain_node", {
+    policy: { roles: ["operator"], tenantScoped: true },
+    executor: {
+      target: (p) => ({ typeId: "Node", pk: String(p.id) }),
+      tenantOf: async (ctx) => (await node(ctx))?.data.tenant_id as string | undefined,
+      plan: async (ctx) => {
+        const n = await node(ctx);
+        return [{ op: "put", typeId: "Node", pk: pkParam(ctx), before: n?.data ?? null, after: mergeData(n, { state: "draining" }) }];
+      },
+    },
+  });
+
+  engine.bind("restart_service", {
+    policy: { roles: ["operator", "agent"], tenantScoped: true },
+    executor: {
+      target: (p) => ({ typeId: "Service", pk: String(p.id) }),
+      tenantOf: async (ctx) => {
+        const s = await service(ctx);
+        if (!s) return undefined;
+        const n = await ctx.store.getObject("Node", String(s.data.node_id));
+        return n?.data.tenant_id as string | undefined;
+      },
+      plan: async (ctx) => {
+        const s = await service(ctx);
+        const restarts = typeof s?.data.restarts === "number" ? s.data.restarts : 0;
+        return [{ op: "put", typeId: "Service", pk: pkParam(ctx), before: s?.data ?? null,
+          after: mergeData(s, { status: "running", restarts: restarts + 1 }) }];
+      },
+    },
+  });
 }
 
 /**
