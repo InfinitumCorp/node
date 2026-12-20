@@ -220,3 +220,26 @@ export async function registerDomainLineage(g: LineageGraph): Promise<void> {
   await g.syncFromRegistry();
   for (const e of DOMAIN_LINEAGE) await g.addEdge(e.from, e.to, { relation: e.relation, recordedBy: "domain" });
 }
+
+/**
+ * Row-level read policy for the Nøde domain: which rows of a type belong to a tenant, as one property and the
+ * allowed values of it. The API turns this into a filter (search, metrics) and a visibility check (get,
+ * traversal), so a non-admin principal never reads, counts or walks into another tenant's rows.
+ */
+export async function domainReadScope(store: OntologyStore, typeId: string, tenant: string): Promise<{ key: string; values: string[] }> {
+  const ids = async (t: string, where: Record<string, unknown>) =>
+    (await store.search(t, { where: where as never, limit: 1000 })).map((o) => o.pk);
+  const nodes = () => ids("Node", { tenant_id: tenant });
+  switch (typeId) {
+    case "Tenant": return { key: "id", values: [tenant] };
+    case "Node": return { key: "id", values: await nodes() };
+    case "Peer":
+    case "Service":
+    case "HealthCheck": return { key: "node_id", values: await nodes() };
+    case "Route": {
+      const n = await nodes();
+      return { key: "service_id", values: n.length ? await ids("Service", { node_id: { in: n } }) : [] };
+    }
+    default: return { key: "id", values: [] }; // types without a tenant rule are admin-only
+  }
+}
