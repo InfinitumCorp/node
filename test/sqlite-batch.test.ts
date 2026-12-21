@@ -16,3 +16,19 @@ test("nodeSqlite batch surfaces the original error even when the transaction is 
   await assert.rejects(sql.batch(["CREATE TABLE u (a INTEGER)", "COMMIT", "INSERT INTO missing VALUES (1)"]), /no such table: missing/);
   closeAllNodeSqlite();
 });
+
+test("nodeSqlite binds undefined as NULL like the D1 adapter", async () => {
+  const sql = nodeSqlite();
+  await sql.run("CREATE TABLE n (a INTEGER, b TEXT)");
+  await sql.run("INSERT INTO n VALUES (?, ?)", undefined, "x");
+  const row = (await sql.get("SELECT a, b FROM n")) as { a: number | null; b: string };
+  assert.equal(row.a, null);
+  assert.equal(row.b, "x");
+  closeAllNodeSqlite();
+});
+
+test("closeAllNodeSqlite is idempotent and tolerates already-closed handles", () => {
+  nodeSqlite();
+  closeAllNodeSqlite();
+  assert.doesNotThrow(() => closeAllNodeSqlite());
+});
