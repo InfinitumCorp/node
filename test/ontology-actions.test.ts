@@ -187,3 +187,24 @@ test("actions: binding is validated and descriptors are agent-ready", async () =
   assert.throws(() => fresh.bind("drain_node", { executor: noop, policy: { roles: ["operator"], columns: { bogus: ["x"] } } }), (e) => e instanceof OntologyError && e.code === "unknown_property");
   assert.throws(() => fresh.definePrecondition("node_exists", async () => null), (e) => e instanceof OntologyError && e.code === "duplicate_precondition");
 });
+
+test("actions: verify() detects a deleted middle audit row as a sequence gap", async () => {
+  const { actions, audit, store } = await seeded();
+  await actions.invoke(opA, "drain_node", { id: "n1" }, { dryRun: true });
+  await actions.invoke(opA, "drain_node", { id: "n1" }, { dryRun: true });
+  await actions.invoke(opA, "drain_node", { id: "n1" }, { dryRun: true });
+  assert.deepEqual(await audit.verify(), { ok: true, count: 3 });
+  await store.sql.run(`DROP TRIGGER ontology_audit_no_delete`);
+  await store.sql.run(`DELETE FROM ontology_audit WHERE seq = 2`);
+  const v = await audit.verify();
+  assert.equal(v.ok, false);
+  assert.equal(v.brokenAt, 3);
+  assert.equal(v.reason, "sequence gap");
+});
+
+test("actions: operator of tenant A cannot drain tenant B's node and the node stays online", async () => {
+  const { actions, store } = await seeded();
+  const r = await actions.invoke(opA, "drain_node", { id: "n9" });
+  assert.notEqual(r.outcome, "committed");
+  assert.equal((await store.getObject("Node", "n9"))!.data.state, "online");
+});

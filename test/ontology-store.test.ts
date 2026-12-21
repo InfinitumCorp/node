@@ -164,3 +164,28 @@ test("objects and links survive a reopen of the SQLite file", async () => {
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
+
+test("searchPage reports total matches before offset/limit", async () => {
+  const s = await store();
+  for (const id of ["a", "b", "c", "d", "e"]) await s.putObject("Node", { id, region: id < "d" ? "eu" : "us" });
+  const p = await s.searchPage("Node", { where: { region: "eu" }, limit: 2, offset: 1 });
+  assert.deepEqual(p.objects.map((o) => o.pk), ["b", "c"]);
+  assert.equal(p.total, 3);
+  assert.equal(p.offset, 1);
+  assert.equal(p.limit, 2);
+  const all = await s.searchPage("Node", {});
+  assert.equal(all.total, 5);
+  assert.equal((await s.searchPage("Node", { offset: 99 })).objects.length, 0);
+});
+
+test("traversal terminates on cycles and never returns the start node", async () => {
+  const s = await store();
+  await s.putObject("Node", { id: "c1", region: "eu" });
+  await s.putObject("Node", { id: "c2", region: "eu" });
+  await s.link("Node-peers_with-Node", "c1", "c2");
+  await s.link("Node-peers_with-Node", "c2", "c1");
+  const r = await s.reachable("Node", "c1", { maxDepth: 50 });
+  assert.deepEqual(r.map((x) => x.pk), ["c2"]);
+  const self = await s.shortestPath({ typeId: "Node", pk: "c1" }, { typeId: "Node", pk: "c2" }, { maxDepth: 50 });
+  assert.deepEqual(self?.map((p) => p.pk), ["c1", "c2"]);
+});

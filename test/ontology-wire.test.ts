@@ -12,7 +12,7 @@ import worker from "../src/worker.ts";
 import type { D1Like } from "../src/sql.ts";
 import { createNodeHandler } from "../src/server.ts";
 import { closeAllNodeSqlite, nodeSqlite } from "../src/sqlite-node.ts";
-import { sha256 } from "../src/store.ts";
+import { openStore, sha256 } from "../src/store.ts";
 import { ontologyFromEnv } from "../src/ontology/wire.ts";
 import { openDomain } from "../src/ontology/domain.ts";
 import { OntologyStore } from "../src/ontology/store.ts";
@@ -162,4 +162,17 @@ test("node server: ontology on the app's own database file, persisted across res
     closeAllNodeSqlite();
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
+});
+
+test("ontologyFromEnv exposes a scheduled sync that mirrors product data and never throws", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ont-sync-"));
+  try {
+    const sql = nodeSqlite(join(dir, "n.db"));
+    await openStore(sql).init(); // creates the product tables the sync reads
+    const h = ontologyFromEnv(sql, { ONTOLOGY_PRINCIPALS: await principals() });
+    assert.ok(h?.sync);
+    const r = await h!.sync!();
+    assert.ok(r && r.nodes === 0 && r.tenants === 0);
+    assert.equal(ontologyFromEnv(sql, {}), undefined);
+  } finally { closeAllNodeSqlite(); rmSync(dir, { recursive: true, force: true }); }
 });

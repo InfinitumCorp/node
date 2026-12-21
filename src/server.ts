@@ -8,7 +8,7 @@ import { createApp, PAGE_HEADERS, type Options } from "./app.ts";
 import { nodeSqlite } from "./sqlite-node.ts";
 import { openStore, type Store } from "./store.ts";
 import { pruneExpiredSafely, sweepUnconsentedHotspots } from "./sweep.ts";
-import { ontologyFromEnv } from "./ontology/wire.ts";
+import { ontologyFromEnv, type OntologyHandler } from "./ontology/wire.ts";
 
 const WEB = fileURLToPath(new URL("../web/", import.meta.url));
 const TYPES: Record<string, string> = {
@@ -22,9 +22,10 @@ export const MAX_REQUEST_BYTES = 1_048_576;
 class TooLarge extends Error {}
 
 /** Retention pruning now and then daily, the local counterpart of the Worker's cron. Doesn't keep the process alive. */
-export function scheduleRetention(store: Store, everyMs = 86_400_000): NodeJS.Timeout {
-  void pruneExpiredSafely(store);
-  return setInterval(() => void pruneExpiredSafely(store), everyMs).unref();
+export function scheduleRetention(store: Store, everyMs = 86_400_000, ontology?: OntologyHandler): NodeJS.Timeout {
+  const run = () => { void pruneExpiredSafely(store).then(() => ontology?.sync?.()); };
+  run();
+  return setInterval(run, everyMs).unref();
 }
 
 /** Request URL on a fixed local origin. A target like "//host/path" must stay a path: parsed
@@ -122,6 +123,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     (r) => r.hotspots && console.warn(`node: switched off ${r.hotspots} hotspot(s) of ${r.owners} host(s) without hosting consent`),
     (e) => console.error("node: consent sweep failed", e instanceof Error ? e.message : e),
   );
-  scheduleRetention(store);
-  createServer(createNodeHandler({ store, ontology: ontologyFromEnv(sql, process.env) })).listen(port, () => console.log(`Nøde listening on http://localhost:${port}`));
+  const ontology = ontologyFromEnv(sql, process.env);
+  scheduleRetention(store, undefined, ontology);
+  createServer(createNodeHandler({ store, ontology })).listen(port, () => console.log(`Nøde listening on http://localhost:${port}`));
 }

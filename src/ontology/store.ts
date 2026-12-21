@@ -163,6 +163,11 @@ export class OntologyStore {
 
   /** Filtered search over one object type. */
   async search(typeId: string, opts: SearchOptions = {}): Promise<StoredObject[]> {
+    return (await this.searchPage(typeId, opts)).objects;
+  }
+
+  /** Like search, but also reports the total number of matches (before offset/limit) for pagination. */
+  async searchPage(typeId: string, opts: SearchOptions = {}): Promise<{ objects: StoredObject[]; total: number; offset: number; limit: number }> {
     const type = this.objectType(typeId);
     const where = opts.where ?? {};
     for (const k of Object.keys(where)) {
@@ -183,7 +188,7 @@ export class OntologyStore {
     }
     const offset = Math.max(0, opts.offset ?? 0);
     const limit = Math.min(MAX_LIMIT, Math.max(0, opts.limit ?? 100));
-    return out.slice(offset, offset + limit);
+    return { objects: out.slice(offset, offset + limit), total: out.length, offset, limit };
   }
 
   /** Create a link, enforcing endpoint existence, types and cardinality. Idempotent for an identical link. */
