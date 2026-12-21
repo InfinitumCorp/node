@@ -146,8 +146,10 @@ export function speedFigures(samples: readonly SpeedSample[]) {
   }
   const sessions = [...bySession.values()];
   const figure = (column: "down_mbps" | "up_mbps" | "latency_ms", p: number) => {
-    const values = sessions.flatMap((own) => percentile(own.filter((s) => s[column] != null).map((s) => Number(s[column])), 50) ?? []);
-    return guestFloor(samples.filter((s) => s[column] != null)) < MIN_GROUP ? null : percentile(values, p);
+    // A damaged reading (text, NaN) is no measurement: it must not count toward the guest floor either.
+    const measured = (s: SpeedSample) => s[column] != null && s[column] !== "" && Number.isFinite(Number(s[column]));
+    const values = sessions.flatMap((own) => percentile(own.filter(measured).map((s) => Number(s[column])), 50) ?? []);
+    return guestFloor(samples.filter(measured)) < MIN_GROUP ? null : percentile(values, p);
   };
   // Only 0/1 outcomes count: a damaged `ok` (NaN, text) is ignored like other bad samples, not allowed to turn the rate into NaN.
   const rates = sessions.flatMap((own) => {

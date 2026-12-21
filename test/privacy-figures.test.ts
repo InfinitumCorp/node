@@ -42,3 +42,10 @@ test("speedFigures ignores samples whose ok is damaged instead of returning NaN"
   assert.equal(f.successRate, 0.5);
   assert.equal(speedFigures([{ session: "a", ok: null }]).successRate, null);
 });
+
+test("speedFigures: damaged readings don't count toward the guest floor", () => {
+  const real = guests(MIN_GROUP - 1, 0, () => 10);
+  const damaged = { session: "bad", hour: 0, down_mbps: "n/a", ok: 1 };
+  assert.equal(speedFigures([...real, damaged]).medianDownMbps, null);
+  assert.equal(speedFigures([...real, sample("ok", 0, 10)]).medianDownMbps, 10);
+});
