@@ -18,6 +18,7 @@
  *     POST /api/ontology/actions/:id              { params, dryRun? }
  *     GET  /api/ontology/audit?afterSeq&limit&action   (admin)
  *     GET  /api/ontology/audit/verify             (admin) recompute the hash chain
+ *     GET  /api/ontology/summary                  (admin) object/link counts per type and audit chain status
  *     POST /api/ontology/sync                     (admin) mirror live routers/hotspots/quality samples
  *
  * Every route needs a principal, resolved from the x-node-ontology-key header (never a URL). Non-admin
@@ -314,6 +315,23 @@ export function createOntologyApi(opts: { domain: OntologyDomain; principal: Pri
       inputSchema: { type: "object", properties: {} },
       run: async (p) => { needAdmin(p); return audit.verify(); },
     },
+    ontology_summary: {
+      description: "Counts of stored objects per object type and links per link type, plus audit log length and chain status (admin).",
+      inputSchema: { type: "object", properties: {} },
+      run: async (p) => {
+        needAdmin(p);
+        const objects: Record<string, number> = {};
+        for (const t of registry.listObjectTypes()) objects[t.id] = 0;
+        for (const r of await store.sql.all<{ type_id: string; n: number }>(`SELECT type_id, COUNT(*) AS n FROM ontology_objects GROUP BY type_id`)) objects[r.type_id] = r.n;
+        const links: Record<string, number> = {};
+        for (const l of registry.listLinkTypes()) links[l.id] = 0;
+        for (const r of await store.sql.all<{ link_type_id: string; n: number }>(`SELECT link_type_id, COUNT(*) AS n FROM ontology_links GROUP BY link_type_id`)) links[r.link_type_id] = r.n;
+        const chain = await audit.verify();
+        const last = await store.sql.get<{ n: number; seq: number | null }>(`SELECT COUNT(*) AS n, MAX(seq) AS seq FROM ontology_audit`);
+        return { objects, links, metrics: registry.listMetricDefinitions().length, actions: actions.describe(p).length,
+          audit: { entries: last?.n ?? 0, lastSeq: last?.seq ?? null, chain } };
+      },
+    },
     ontology_sync_product: {
       description: "Mirror the product's live hotspots, routers and recent quality samples into the ontology (admin).",
       inputSchema: { type: "object", properties: { sinceDays: { type: "integer", minimum: 1, maximum: MAX_SYNC_WINDOW_DAYS },
@@ -328,7 +346,7 @@ export function createOntologyApi(opts: { domain: OntologyDomain; principal: Pri
     },
   };
 
-  const ADMIN_TOOLS = new Set(["ontology_audit", "ontology_audit_verify", "ontology_sync_product"]);
+  const ADMIN_TOOLS = new Set(["ontology_audit", "ontology_audit_verify", "ontology_summary", "ontology_sync_product"]);
   const ACTION_PREFIX = "action_";
 
   function tools(p: Principal): ToolDescriptor[] {
@@ -420,6 +438,7 @@ export function createOntologyApi(opts: { domain: OntologyDomain; principal: Pri
         if (path === "/api/ontology/lineage/upstream" && m === "GET") return reply(200, await call(p, "ontology_lineage_upstream", { id: q("id"), depth: q("depth") }));
         if (path === "/api/ontology/audit" && m === "GET") return reply(200, await call(p, "ontology_audit", { afterSeq: q("afterSeq"), limit: q("limit"), actionId: q("action") }));
         if (path === "/api/ontology/audit/verify" && m === "GET") return reply(200, await call(p, "ontology_audit_verify", {}));
+        if (path === "/api/ontology/summary" && m === "GET") return reply(200, await call(p, "ontology_summary", {}));
         if (path === "/api/ontology/sync" && m === "POST") return reply(200, await call(p, "ontology_sync_product", await readBody()));
 
         const seg = path.slice("/api/ontology/".length).split("/").map((s) => { try { return decodeURIComponent(s); } catch { return "\u0000"; } });

@@ -190,7 +190,7 @@ MCP-style tools:
 
 Read tools: `ontology_schema`, `ontology_search`, `ontology_get`, `ontology_neighbours`, `ontology_reachable`,
 `ontology_path`, `ontology_metric`, `ontology_lineage_impact`, `ontology_lineage_upstream`, `ontology_audit`
-(admin), `ontology_audit_verify` (admin) and `ontology_sync_product` (admin). Action tools are named
+(admin), `ontology_audit_verify` (admin), `ontology_summary` (admin: object and link counts per type, audit length and chain status) and `ontology_sync_product` (admin). Action tools are named
 `action_<id>` and accept `dryRun`.
 
 REST routes are thin wrappers over the same tools:
@@ -208,6 +208,7 @@ GET  /api/ontology/lineage/upstream?id&depth
 POST /api/ontology/actions/:id                 { params, dryRun? }  -> 200 / 400 / 403 / 409
 GET  /api/ontology/audit?afterSeq&limit&action (admin)
 GET  /api/ontology/audit/verify                (admin)
+GET  /api/ontology/summary                      (admin) counts per type + audit chain status
 POST /api/ontology/sync                        { sinceDays?, maxSamples? } (admin)
 ```
 

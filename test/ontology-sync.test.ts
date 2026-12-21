@@ -178,3 +178,39 @@ test("api: only an admin can sync, and synced rows honour the tenant read scope"
     srv.close();
   }
 });
+
+test("api: ontology_summary is admin-only and reports counts and a verified audit chain", async () => {
+  const { sql, product, router } = await seedProduct();
+  const domain = await openDomain((r) => new OntologyStore(r, sql, () => NOW + 10_000));
+  const KEYS = { admin: "sum-admin-key-1", viewer: "sum-viewer-key-1" };
+  const config = {
+    [await sha256(KEYS.admin)]: { id: "u:admin", roles: ["admin"] },
+    [await sha256(KEYS.viewer)]: { id: "u:viewer", roles: ["viewer"] },
+  };
+  const ontology = createOntologyApi({ domain, principal: keyPrincipals(JSON.stringify(config)), readScope: domainReadScope });
+  const srv = createServer(createNodeHandler({ store: product, env: {}, ontology, verify: async () => null }));
+  await new Promise<void>((r) => srv.listen(0, r));
+  const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+  const get = async (key?: string) => {
+    const r = await fetch(`${base}/api/ontology/summary`, { headers: key ? { "x-node-ontology-key": key } : {} });
+    return { status: r.status, json: (await r.json()) as any };
+  };
+  try {
+    assert.equal((await get()).status, 401);
+    assert.equal((await get(KEYS.viewer)).status, 403);
+    await syncProductData({ sql, store: domain.store, now: NOW + 10_000 });
+    const drained = await domain.actions.invoke({ id: "u:admin", roles: ["admin"] }, "drain_node", { id: router.id }, { dryRun: false });
+    assert.equal(drained.outcome, "committed");
+    const r = await get(KEYS.admin);
+    assert.equal(r.status, 200);
+    assert.equal(r.json.objects.Node, 3);
+    assert.equal(r.json.objects.HealthCheck, 2);
+    assert.equal(r.json.objects.Peer, 0);
+    assert.equal(r.json.links["Node-checked_by-HealthCheck"], 2);
+    assert.equal(r.json.audit.entries, 1);
+    assert.equal(r.json.audit.lastSeq, 1);
+    assert.equal(r.json.audit.chain.ok, true);
+  } finally {
+    srv.close();
+  }
+});
