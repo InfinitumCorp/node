@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { OntologyStore, OntologyError } from "../src/ontology/store.ts";
 import { openDomain } from "../src/ontology/domain.ts";
 import { ActionEngine, AuditLog, GENESIS_HASH, canonical, type Principal } from "../src/ontology/actions.ts";
-import { nodeSqlite } from "../src/sqlite-node.ts";
+import { closeAllNodeSqlite, nodeSqlite } from "../src/sqlite-node.ts";
 
 const admin: Principal = { id: "u:admin", roles: ["admin"] };
 const opA: Principal = { id: "u:opA", roles: ["operator"], attrs: { tenant_id: "tA" } };
@@ -162,7 +162,8 @@ test("actions: canonical JSON is order-independent; chain is stable across reope
     await b.actions.invoke(agentA, "restart_service", { id: "s1" });
     assert.deepEqual(await b.audit.verify(), { ok: true, count: 2 });
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    closeAllNodeSqlite();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 

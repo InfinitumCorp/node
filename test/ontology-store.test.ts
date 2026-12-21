@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OntologyRegistry } from "../src/ontology/registry.ts";
 import { OntologyStore, OntologyError } from "../src/ontology/store.ts";
-import { nodeSqlite } from "../src/sqlite-node.ts";
+import { closeAllNodeSqlite, nodeSqlite } from "../src/sqlite-node.ts";
 
 function registry() {
   const r = new OntologyRegistry();
@@ -160,6 +160,7 @@ test("objects and links survive a reopen of the SQLite file", async () => {
     await assert.rejects(b.link("Node-hosts-Service", "n1", "s1").then(() => b.putObject("Node", { id: "n2", region: "eu" }))
       .then(() => b.link("Node-hosts-Service", "n2", "s1")), code("cardinality"));
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    closeAllNodeSqlite();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
