@@ -201,3 +201,10 @@ test("actions: verify() detects a deleted middle audit row as a sequence gap", a
   assert.equal(v.brokenAt, 3);
   assert.equal(v.reason, "sequence gap");
 });
+
+test("actions: operator of tenant A cannot drain tenant B's node and the node stays online", async () => {
+  const { actions, store } = await seeded();
+  const r = await actions.invoke(opA, "drain_node", { id: "n9" });
+  assert.notEqual(r.outcome, "committed");
+  assert.equal((await store.getObject("Node", "n9"))!.data.state, "online");
+});
