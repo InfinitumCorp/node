@@ -19,6 +19,11 @@ export function nodeSqlite(path = ":memory:"): Sql {
     async run(sql, ...a) { db.prepare(sql).run(...args(a)); },
     async get(sql, ...a) { return db.prepare(sql).get(...args(a)) as never; },
     async all(sql, ...a) { return db.prepare(sql).all(...args(a)) as never; },
-    async batch(statements) { for (const s of statements) db.exec(s); },
+    // D1's batch() is atomic; match it so a failing statement leaves nothing half-applied.
+    async batch(statements) {
+      db.exec("BEGIN");
+      try { for (const s of statements) db.exec(s); db.exec("COMMIT"); }
+      catch (e) { db.exec("ROLLBACK"); throw e; }
+    },
   };
 }
