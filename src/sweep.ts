@@ -25,15 +25,21 @@ export async function pruneExpiredSafely(store: Store, now = Date.now()): Promis
 
 export async function sweepUnconsentedHotspots(store: Store, now = Date.now()): Promise<SweepResult> {
   const res: SweepResult = { checked: 0, owners: 0, hotspots: 0 };
+  const failures: unknown[] = [];
   for (const o of await store.activeHostingOwners()) {
     res.checked++;
-    const granted = currentConsent(await store.ledger(o.cid), jurisdiction(o.jurisdiction)).host_bandwidth.granted;
-    if (granted) continue;
-    const n = await store.deactivateOwnerHotspots(o.cid, now);
-    if (n) {
-      res.owners++;
-      res.hotspots += n;
+    try {
+      const granted = currentConsent(await store.ledger(o.cid), jurisdiction(o.jurisdiction)).host_bandwidth.granted;
+      if (granted) continue;
+      const n = await store.deactivateOwnerHotspots(o.cid, now);
+      if (n) {
+        res.owners++;
+        res.hotspots += n;
+      }
+    } catch (e) {
+      failures.push(e); // one owner's failure must not leave every later unconsented host active
     }
   }
+  if (failures.length) throw new AggregateError(failures, `consent sweep failed for ${failures.length} of ${res.checked} owner(s); the rest were processed`);
   return res;
 }

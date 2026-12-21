@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { OntologyStore, OntologyError } from "../src/ontology/store.ts";
 import { MetricEngine, compileMetric } from "../src/ontology/metrics.ts";
 import { domainRegistry, openDomain, DOMAIN_METRICS } from "../src/ontology/domain.ts";
-import { nodeSqlite } from "../src/sqlite-node.ts";
+import { closeAllNodeSqlite, nodeSqlite } from "../src/sqlite-node.ts";
 
 const code = (c: string) => (e: unknown) => e instanceof OntologyError && e.code === c;
 
@@ -126,6 +126,7 @@ test("metrics read the same values after a file-backed reopen", async () => {
     assert.deepEqual(up.rows.map((r) => r.value), [0.75, 0.5]);
     assert.ok(new MetricEngine(store).get("peer_count"));
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    closeAllNodeSqlite();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });

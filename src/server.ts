@@ -27,6 +27,13 @@ export function scheduleRetention(store: Store, everyMs = 86_400_000): NodeJS.Ti
   return setInterval(() => void pruneExpiredSafely(store), everyMs).unref();
 }
 
+/** Request URL on a fixed local origin. A target like "//host/path" must stay a path: parsed
+ * against a base it would be read as a network-path reference, moving "host" into the authority
+ * and routing "/path" instead of what was asked. */
+export function localUrl(target: string | undefined): URL {
+  return new URL("/" + (target ?? "").replace(/^\/+/, ""), "http://localhost");
+}
+
 async function toRequest(req: IncomingMessage): Promise<Request> {
   const declared = Number(req.headers["content-length"] ?? "");
   if (Number.isFinite(declared) && declared > MAX_REQUEST_BYTES) throw new TooLarge();
@@ -40,7 +47,7 @@ async function toRequest(req: IncomingMessage): Promise<Request> {
   const headers = new Headers();
   for (const [k, v] of Object.entries(req.headers)) if (typeof v === "string") headers.set(k, v);
   const hasBody = req.method !== "GET" && req.method !== "HEAD" && chunks.length > 0;
-  return new Request(new URL(req.url ?? "/", "http://localhost"), { method: req.method, headers, body: hasBody ? Buffer.concat(chunks) : undefined });
+  return new Request(localUrl(req.url), { method: req.method, headers, body: hasBody ? Buffer.concat(chunks) : undefined });
 }
 
 async function serveStatic(res: ServerResponse, path: string) {
@@ -83,7 +90,7 @@ export function createNodeHandler(opts: Partial<Options> = {}) {
         res.end(JSON.stringify({ error: "Method not allowed." }));
         return;
       }
-      await serveStatic(res, new URL(req.url ?? "/", "http://localhost").pathname);
+      await serveStatic(res, localUrl(req.url).pathname);
     } catch (e) {
       if (e instanceof TooLarge) {
         if (!res.headersSent) res.writeHead(413, { "content-type": "application/json", connection: "close" });
@@ -98,8 +105,17 @@ export function createNodeHandler(opts: Partial<Options> = {}) {
   };
 }
 
+/** PORT from the environment: unset/blank means 8080; anything else must be an integer 1-65535
+ * (Number("") is 0, which would silently bind a random port, and "abc" is NaN). */
+export function parsePort(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === "") return 8080;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1 || n > 65535) throw new Error(`PORT must be an integer from 1 to 65535, got ${JSON.stringify(raw)}`);
+  return n;
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const port = Number(process.env.PORT ?? 8080);
+  const port = parsePort(process.env.PORT);
   const sql = nodeSqlite(process.env.NODE_DB ?? "node.db");
   const store = openStore(sql, process.env);
   sweepUnconsentedHotspots(store).then(
