@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CidUnavailable, cidIssuer, createCidVerifier, DEFAULT_CID_ISSUER, presentedToken, verifyCidJwt } from "../src/cid.ts";
+import { CidUnavailable, cidIssuer, createCidVerifier, DEFAULT_CID_ISSUER, verifyCidJwt } from "../src/cid.ts";
 
 const ISS = "https://id.example.test/realms/cumulus";
 const NOW = 1_800_000_000_000;
@@ -157,13 +157,18 @@ test("createCidVerifier bounds its cache", async () => {
   assert.equal(counts.userinfo, 4, "oldest entry was evicted");
 });
 
-test("cidIssuer only accepts https overrides; presentedToken prefers the header", () => {
+test("cidIssuer only accepts https overrides", () => {
   assert.equal(cidIssuer({}), DEFAULT_CID_ISSUER);
   assert.equal(cidIssuer({ CID_ISSUER: "http://plain.test" }), DEFAULT_CID_ISSUER);
   assert.equal(cidIssuer({ CID_ISSUER: "https://ru.id.example.test/realms/cumulus//" }), "https://ru.id.example.test/realms/cumulus");
-  const url = new URL("https://node.test/api/me?token=q");
-  assert.equal(presentedToken("Bearer abc", url), "abc");
-  assert.equal(presentedToken("bearer   abc ", url), "abc");
-  assert.equal(presentedToken(null, url), "q");
-  assert.equal(presentedToken("", new URL("https://node.test/")), "");
+});
+
+test("verifyCidJwt rejects segments that are valid JSON but not objects; the verifier answers null, not unavailable", async () => {
+  const sigPart = (await sign(good())).split(".")[2]!;
+  for (const bad of ["null", "5", "[]", '"x"']) {
+    assert.equal(await verifyCidJwt(`${enc(bad)}.${enc(good())}.${sigPart}`, opts), null, `header ${bad}`);
+    assert.equal(await verifyCidJwt(`${enc({ alg: "ES256", typ: "at+jwt", kid: "k1" })}.${enc(bad)}.${sigPart}`, opts), null, `payload ${bad}`);
+  }
+  const verify = createCidVerifier({ issuer: ISS, now: () => NOW, fetch: async () => Response.json({ keys: [pub] }) });
+  assert.equal(await verify(`${enc("null")}.${enc(good())}.${sigPart}`), null);
 });

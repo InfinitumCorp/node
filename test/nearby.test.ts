@@ -51,3 +51,11 @@ test("at a pole the neighbourhood stops at the pole", () => {
     assert.ok(cells.includes(geohash(lat, 10, 5)));
   }
 });
+
+test("blank or whitespace-only coordinates are rejected, not read as 0,0", async () => {
+  const app = createApp({ store: openStore(nodeSqlite()), env: {} });
+  for (const q of ["lat=%20&lng=%20", "lat=&lng=1", "lat=%09&lng=10", "lat=51.5&lng=%20%20"]) {
+    const r = (await app(new Request(`http://localhost/api/hotspots?${q}`)))!;
+    assert.equal(r.status, 400, q);
+  }
+});

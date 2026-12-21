@@ -1,10 +1,11 @@
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { nodeSqlite } from "../src/sqlite-node.ts";
+import { closeAllNodeSqlite, nodeSqlite } from "../src/sqlite-node.ts";
 import { openStore } from "../src/store.ts";
 import { MAX_NAME, d1Insert, newBuyerKey, parseAddBuyerArgs, shellQuote, sqlQuote } from "../src/buyers.ts";
 
@@ -77,12 +78,13 @@ test("d1Insert: executed SQL creates a buyer the API resolves by key, even with 
     assert.equal((await raw.get<{ n: number }>("SELECT COUNT(*) AS n FROM buyers"))!.n, 1);
     assert.equal(await file.buyer(newBuyerKey()), null);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    closeAllNodeSqlite();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
 test("add-buyer script: usage error exits 1 without writing; --d1 prints key, sql and command", () => {
-  const script = new URL("../scripts/add-buyer.ts", import.meta.url).pathname;
+  const script = fileURLToPath(new URL("../scripts/add-buyer.ts", import.meta.url));
   const dir = mkdtempSync(join(tmpdir(), "node-buyers-"));
   try {
     const env = { ...process.env, NODE_DB: join(dir, "x.db") };
@@ -93,6 +95,7 @@ test("add-buyer script: usage error exits 1 without writing; --d1 prints key, sq
     assert.match(out, /\nsql: INSERT INTO buyers .*'Acme'.*'\["connectivity"\]'.*'LIC-1'/);
     assert.match(out, /\nrun: npx wrangler@4 d1 execute node --remote --command 'INSERT/);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    closeAllNodeSqlite();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });

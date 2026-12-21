@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { OntologyStore, OntologyError } from "../src/ontology/store.ts";
 import { LineageGraph } from "../src/ontology/lineage.ts";
 import { openDomain, domainRegistry } from "../src/ontology/domain.ts";
-import { nodeSqlite } from "../src/sqlite-node.ts";
+import { closeAllNodeSqlite, nodeSqlite } from "../src/sqlite-node.ts";
 
 const code = (c: string) => (e: unknown) => e instanceof OntologyError && e.code === c;
 
@@ -120,6 +120,7 @@ test("lineage: persists across reopen of a file-backed SQLite database", async (
     assert.equal(edge.relation, "derives");
     assert.equal(edge.recordedBy, "test");
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    closeAllNodeSqlite();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });

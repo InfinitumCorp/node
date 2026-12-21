@@ -11,7 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import worker from "../src/worker.ts";
 import type { D1Like } from "../src/sql.ts";
 import { createNodeHandler } from "../src/server.ts";
-import { nodeSqlite } from "../src/sqlite-node.ts";
+import { closeAllNodeSqlite, nodeSqlite } from "../src/sqlite-node.ts";
 import { sha256 } from "../src/store.ts";
 import { ontologyFromEnv } from "../src/ontology/wire.ts";
 import { openDomain } from "../src/ontology/domain.ts";
@@ -159,6 +159,7 @@ test("node server: ontology on the app's own database file, persisted across res
     }
   } finally {
     if (prevDb === undefined) delete process.env.NODE_DB; else process.env.NODE_DB = prevDb;
-    rmSync(dir, { recursive: true, force: true });
+    closeAllNodeSqlite();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });

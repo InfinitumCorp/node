@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { nodeSqlite } from "../src/sqlite-node.ts";
 import { openStore } from "../src/store.ts";
-import { sweepUnconsentedHotspots } from "../src/sweep.ts";
+import { pruneExpiredSafely, sweepUnconsentedHotspots } from "../src/sweep.ts";
 
 const T0 = Date.parse("2026-12-13T00:00:00Z");
 const spot = (name: string) => ({ name, kind: "home" as const, ssid: "Node " + name, lat: 51.5, lng: -0.12 });
@@ -66,4 +66,32 @@ test("sweep clears pauses of switched-off hotspots and handles owners without an
 
 test("an empty database sweeps cleanly", async () => {
   assert.deepEqual(await sweepUnconsentedHotspots(openStore(nodeSqlite())), { checked: 0, owners: 0, hotspots: 0 });
+});
+
+test("pruneExpiredSafely calls store.pruneExpired with the given time and never throws", async () => {
+  const { store } = await setup();
+  const seen: number[] = [];
+  await pruneExpiredSafely({ ...store, pruneExpired: async (n: number) => void seen.push(n) } as typeof store, 42);
+  assert.deepEqual(seen, [42]);
+
+  const logged: unknown[][] = [];
+  const orig = console.error;
+  console.error = (...a: unknown[]) => void logged.push(a);
+  try {
+    await pruneExpiredSafely({ ...store, pruneExpired: async () => { throw new Error("db down"); } } as typeof store, 1);
+  } finally {
+    console.error = orig;
+  }
+  assert.equal(logged.length, 1);
+  assert.match(String(logged[0]![1]), /db down/);
+});
+
+test("sweep keeps going when one owner's check fails, then reports the failure", async () => {
+  const s = await setup();
+  const ledger = s.store.ledger.bind(s.store);
+  const failing = { ...s.store, ledger: async (cid: string) => { if (cid === "cid_never") throw new Error("boom"); return ledger(cid); } } as typeof s.store;
+  await assert.rejects(() => sweepUnconsentedHotspots(failing, T0 + 5000), (e: unknown) => e instanceof AggregateError && e.errors.length === 1);
+  // The owner after the failing one was still switched off (activeHostingOwners order is not relied on).
+  assert.equal((await s.store.hotspot(s.withdrew.id))!.active, false);
+  assert.equal((await s.store.hotspot(s.ok.id))!.active, true);
 });
