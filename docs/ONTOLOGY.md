@@ -228,3 +228,7 @@ Request bodies are capped at 16 KB, like the rest of the API.
    with `definePrecondition`. The engine handles dry-run and audit.
 6. **Tests**: add tests to the matching `test/ontology-*.test.ts` file. `npm test` picks up every
    `test/*.test.ts` file.
+
+## Search pagination
+
+`ontology_search` / `POST /api/ontology/objects/:type/search` now also return `total` (matches before paging, after tenant scoping), `offset`, `limit` and `hasMore`, so agents can page with `offset` without guessing. In code use `OntologyStore.searchPage`.

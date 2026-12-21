@@ -164,3 +164,16 @@ test("objects and links survive a reopen of the SQLite file", async () => {
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
+
+test("searchPage reports total matches before offset/limit", async () => {
+  const s = await store();
+  for (const id of ["a", "b", "c", "d", "e"]) await s.putObject("Node", { id, region: id < "d" ? "eu" : "us" });
+  const p = await s.searchPage("Node", { where: { region: "eu" }, limit: 2, offset: 1 });
+  assert.deepEqual(p.objects.map((o) => o.pk), ["b", "c"]);
+  assert.equal(p.total, 3);
+  assert.equal(p.offset, 1);
+  assert.equal(p.limit, 2);
+  const all = await s.searchPage("Node", {});
+  assert.equal(all.total, 5);
+  assert.equal((await s.searchPage("Node", { offset: 99 })).objects.length, 0);
+});

@@ -191,10 +191,11 @@ export function createOntologyApi(opts: { domain: OntologyDomain; principal: Pri
         const typeId = str(a.typeId, "typeId");
         needType(typeId);
         const w = await scoper(p).scopedWhere(typeId, where(a.where));
-        const objects = await store.search(typeId, { where: w, limit: optInt(a.limit, "limit", 0, 1000) ?? 100,
+        const page = await store.searchPage(typeId, { where: w, limit: optInt(a.limit, "limit", 0, 1000) ?? 100,
           offset: optInt(a.offset, "offset", 0, 1_000_000), orderBy: a.orderBy == null ? undefined : str(a.orderBy, "orderBy", 64),
           desc: a.desc === true });
-        return { typeId, objects: objects.map(view) };
+        return { typeId, objects: page.objects.map(view), total: page.total, offset: page.offset, limit: page.limit,
+          hasMore: page.offset + page.objects.length < page.total };
       },
     },
     ontology_get: {
