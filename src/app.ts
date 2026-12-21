@@ -122,7 +122,7 @@ async function body(req: Request, max = 16_384): Promise<Record<string, unknown>
 }
 
 const num = (v: unknown, lo: number, hi: number, name: string): number => {
-  const n = typeof v === "string" && v !== "" ? Number(v) : v;
+  const n = typeof v === "string" && v.trim() !== "" ? Number(v) : v;
   if (typeof n !== "number" || !Number.isFinite(n) || n < lo || n > hi) throw new HttpError(400, `${name} must be a number from ${lo} to ${hi}.`);
   return n;
 };
