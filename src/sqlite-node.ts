@@ -23,7 +23,11 @@ export function nodeSqlite(path = ":memory:"): Sql {
     async batch(statements) {
       db.exec("BEGIN");
       try { for (const s of statements) db.exec(s); db.exec("COMMIT"); }
-      catch (e) { db.exec("ROLLBACK"); throw e; }
+      catch (e) {
+        // SQLite may already have rolled back (e.g. a statement ended the transaction); never let that mask the real error.
+        if (db.isTransaction) { try { db.exec("ROLLBACK"); } catch { /* keep the original error */ } }
+        throw e;
+      }
     },
   };
 }

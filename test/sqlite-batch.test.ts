@@ -10,3 +10,9 @@ test("nodeSqlite batch is atomic like D1: a failing statement rolls back the ear
   assert.equal(((await sql.get("SELECT a FROM t")) as { a: number }).a, 1);
   closeAllNodeSqlite();
 });
+
+test("nodeSqlite batch surfaces the original error even when the transaction is already gone", async () => {
+  const sql = nodeSqlite();
+  await assert.rejects(sql.batch(["CREATE TABLE u (a INTEGER)", "COMMIT", "INSERT INTO missing VALUES (1)"]), /no such table: missing/);
+  closeAllNodeSqlite();
+});
