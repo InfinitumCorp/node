@@ -174,6 +174,12 @@ test("api: only an admin can sync, and synced rows honour the tenant read scope"
     assert.equal(metric.json.rows[0].value, 2);
     const uptime = await call("POST", "/api/ontology/metrics/uptime", KEYS.own, {});
     assert.equal(uptime.json.rows[0].value, 0.5);
+    const byKind = await call("POST", "/api/ontology/metrics/node_count", KEYS.own, { groupBy: ["kind"] });
+    assert.equal(byKind.status, 200);
+    const kinds = Object.fromEntries(byKind.json.rows.map((r: any) => [r.group.kind, r.value]));
+    assert.deepEqual(kinds, { host: 1, gateway: 1 });
+    const otherKind = await call("POST", "/api/ontology/metrics/node_count", KEYS.other, { groupBy: ["kind"] });
+    assert.deepEqual(otherKind.json.rows.filter((r: any) => r.value > 0), []);
   } finally {
     srv.close();
   }
