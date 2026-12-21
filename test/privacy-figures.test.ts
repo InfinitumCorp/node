@@ -36,3 +36,9 @@ test("speedFigures averages success per session and is empty-safe", () => {
   const f = speedFigures([sample("a", 0, 5, 1), sample("a", 0, 5, 0), sample("b", 0, 5, 1), sample("b", 0, 5, 1)]);
   assert.equal(f.successRate, 0.75);
 });
+
+test("speedFigures ignores samples whose ok is damaged instead of returning NaN", () => {
+  const f = speedFigures([{ session: "a", ok: 1 }, { session: "a", ok: "x" }, { session: "b", ok: 0 }, { session: "c", ok: undefined }]);
+  assert.equal(f.successRate, 0.5);
+  assert.equal(speedFigures([{ session: "a", ok: null }]).successRate, null);
+});

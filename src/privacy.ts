@@ -149,9 +149,14 @@ export function speedFigures(samples: readonly SpeedSample[]) {
     const values = sessions.flatMap((own) => percentile(own.filter((s) => s[column] != null).map((s) => Number(s[column])), 50) ?? []);
     return guestFloor(samples.filter((s) => s[column] != null)) < MIN_GROUP ? null : percentile(values, p);
   };
-  const ok = sessions.reduce((sum, own) => sum + own.reduce((n, s) => n + Number(s.ok), 0) / own.length, 0);
+  // Only 0/1 outcomes count: a damaged `ok` (NaN, text) is ignored like other bad samples, not allowed to turn the rate into NaN.
+  const rates = sessions.flatMap((own) => {
+    const outcomes = own.map((s) => (s.ok === true || s.ok === 1 ? 1 : s.ok === false || s.ok === 0 ? 0 : null)).filter((v) => v !== null);
+    return outcomes.length ? [outcomes.reduce((n, v) => n + v, 0) / outcomes.length] : [];
+  });
+  const ok = rates.reduce((sum, r) => sum + r, 0);
   return {
     medianDownMbps: figure("down_mbps", 50), medianUpMbps: figure("up_mbps", 50), p90LatencyMs: figure("latency_ms", 90),
-    successRate: sessions.length ? Math.round((ok / sessions.length) * 1000) / 1000 : null,
+    successRate: rates.length ? Math.round((ok / rates.length) * 1000) / 1000 : null,
   };
 }
