@@ -177,3 +177,15 @@ test("searchPage reports total matches before offset/limit", async () => {
   assert.equal(all.total, 5);
   assert.equal((await s.searchPage("Node", { offset: 99 })).objects.length, 0);
 });
+
+test("traversal terminates on cycles and never returns the start node", async () => {
+  const s = await store();
+  await s.putObject("Node", { id: "c1", region: "eu" });
+  await s.putObject("Node", { id: "c2", region: "eu" });
+  await s.link("Node-peers_with-Node", "c1", "c2");
+  await s.link("Node-peers_with-Node", "c2", "c1");
+  const r = await s.reachable("Node", "c1", { maxDepth: 50 });
+  assert.deepEqual(r.map((x) => x.pk), ["c2"]);
+  const self = await s.shortestPath({ typeId: "Node", pk: "c1" }, { typeId: "Node", pk: "c2" }, { maxDepth: 50 });
+  assert.deepEqual(self?.map((p) => p.pk), ["c1", "c2"]);
+});
