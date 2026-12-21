@@ -173,8 +173,8 @@ export function createOntologyApi(opts: { domain: OntologyDomain; principal: Pri
       description: "List the ontology's object types, link types, governed metrics and action types.",
       inputSchema: { type: "object", properties: {} },
       run: async (p) => ({
-        objectTypes: registry.listObjectTypes(),
-        linkTypes: registry.listLinkTypes(),
+        objectTypes: registry.listObjectTypes().map((t) => ({ ...t, history: registry.getObjectTypeHistory(t.id) })),
+        linkTypes: registry.listLinkTypes().map((l) => ({ ...l, history: registry.getLinkTypeHistory(l.id) })),
         metrics: registry.listMetricDefinitions(),
         actions: actions.describe(p),
       }),

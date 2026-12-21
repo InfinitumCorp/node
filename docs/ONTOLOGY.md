@@ -28,6 +28,21 @@ Every write (`store.putObject`) is validated against its type. Unknown types, mi
 wrong types and a missing primary key are refused, and so are writes to a deprecated type. Each row records the
 `schema_version` it was written under, plus `created_at` and `updated_at`.
 
+Registration itself is checked: ids must match `[A-Za-z][A-Za-z0-9_-]{0,63}`, property names must be
+identifiers, every property `type` must be one of `string | number | boolean | object | array`, and the primary
+key must be a declared `string` or `number` property. Bad metadata (non-object, or `tags` that aren't strings)
+is refused with `OntologySchemaError`. Registry getters return copies, so callers can't mutate the schema by
+accident.
+
+Schema evolution is explicit. `registry.updateObjectType(id, { properties, name, metadata, schemaVersion,
+change })` bumps the version (default: current + 1; it must increase) and appends a `{ schemaVersion, at,
+change }` record to `getObjectTypeHistory(id)`. Removing a property or changing its type is a breaking change
+and is refused unless you pass `{ allowBreaking: true }`; the primary key can never be removed or retyped.
+`deprecateObjectType(id, true|false)` flips the `deprecated` flag (and is recorded in the history). Writes to a
+deprecated type are refused, while reads keep working. Link types have `deprecateLinkType` and
+`getLinkTypeHistory` too; links of a deprecated link type are refused. The schema endpoint includes each
+type's `history`.
+
 Nøde types: **Tenant**, **Node**, **Peer**, **Service**, **Route**, **HealthCheck**. `Node.area` holds only a
 coarse area code, never a precise location.
 
