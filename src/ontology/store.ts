@@ -189,6 +189,7 @@ export class OntologyStore {
   /** Create a link, enforcing endpoint existence, types and cardinality. Idempotent for an identical link. */
   async link(linkTypeId: string, sourcePk: string, targetPk: string): Promise<StoredLink> {
     const lt = this.linkType(linkTypeId);
+    if (lt.deprecated) throw new OntologyError("deprecated_link_type", `Link type ${linkTypeId} is deprecated; writes are refused`);
     if (!(await this.getObject(lt.sourceTypeId, sourcePk))) {
       throw new OntologyError("missing_endpoint", `Source ${lt.sourceTypeId}:${sourcePk} does not exist`);
     }
