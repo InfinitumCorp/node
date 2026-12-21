@@ -27,6 +27,13 @@ export function scheduleRetention(store: Store, everyMs = 86_400_000): NodeJS.Ti
   return setInterval(() => void pruneExpiredSafely(store), everyMs).unref();
 }
 
+/** Request URL on a fixed local origin. A target like "//host/path" must stay a path: parsed
+ * against a base it would be read as a network-path reference, moving "host" into the authority
+ * and routing "/path" instead of what was asked. */
+export function localUrl(target: string | undefined): URL {
+  return new URL("/" + (target ?? "").replace(/^\/+/, ""), "http://localhost");
+}
+
 async function toRequest(req: IncomingMessage): Promise<Request> {
   const declared = Number(req.headers["content-length"] ?? "");
   if (Number.isFinite(declared) && declared > MAX_REQUEST_BYTES) throw new TooLarge();
@@ -40,7 +47,7 @@ async function toRequest(req: IncomingMessage): Promise<Request> {
   const headers = new Headers();
   for (const [k, v] of Object.entries(req.headers)) if (typeof v === "string") headers.set(k, v);
   const hasBody = req.method !== "GET" && req.method !== "HEAD" && chunks.length > 0;
-  return new Request(new URL(req.url ?? "/", "http://localhost"), { method: req.method, headers, body: hasBody ? Buffer.concat(chunks) : undefined });
+  return new Request(localUrl(req.url), { method: req.method, headers, body: hasBody ? Buffer.concat(chunks) : undefined });
 }
 
 async function serveStatic(res: ServerResponse, path: string) {
@@ -83,7 +90,7 @@ export function createNodeHandler(opts: Partial<Options> = {}) {
         res.end(JSON.stringify({ error: "Method not allowed." }));
         return;
       }
-      await serveStatic(res, new URL(req.url ?? "/", "http://localhost").pathname);
+      await serveStatic(res, localUrl(req.url).pathname);
     } catch (e) {
       if (e instanceof TooLarge) {
         if (!res.headersSent) res.writeHead(413, { "content-type": "application/json", connection: "close" });
