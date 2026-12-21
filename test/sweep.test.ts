@@ -85,3 +85,13 @@ test("pruneExpiredSafely calls store.pruneExpired with the given time and never 
   assert.equal(logged.length, 1);
   assert.match(String(logged[0]![1]), /db down/);
 });
+
+test("sweep keeps going when one owner's check fails, then reports the failure", async () => {
+  const s = await setup();
+  const ledger = s.store.ledger.bind(s.store);
+  const failing = { ...s.store, ledger: async (cid: string) => { if (cid === "cid_never") throw new Error("boom"); return ledger(cid); } } as typeof s.store;
+  await assert.rejects(() => sweepUnconsentedHotspots(failing, T0 + 5000), (e: unknown) => e instanceof AggregateError && e.errors.length === 1);
+  // The owner after the failing one was still switched off (activeHostingOwners order is not relied on).
+  assert.equal((await s.store.hotspot(s.withdrew.id))!.active, false);
+  assert.equal((await s.store.hotspot(s.ok.id))!.active, true);
+});
