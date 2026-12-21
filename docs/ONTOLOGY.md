@@ -232,3 +232,10 @@ Request bodies are capped at 16 KB, like the rest of the API.
 ## Search pagination
 
 `ontology_search` / `POST /api/ontology/objects/:type/search` now also return `total` (matches before paging, after tenant scoping), `offset`, `limit` and `hasMore`, so agents can page with `offset` without guessing. In code use `OntologyStore.searchPage`.
+
+### Scheduled sync
+
+When `ONTOLOGY_PRINCIPALS` is set, the Worker's daily cron trigger (`scheduled`) and the local server's daily timer
+(`scheduleRetention`) call `sync()` on the ontology handler after retention pruning, so the ontology tracks the live
+product without anyone calling `POST /api/ontology/sync`. A failed sync is logged and never breaks the cron. With the
+surface off, nothing is synced.

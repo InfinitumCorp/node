@@ -65,6 +65,9 @@ export default {
   /** Cron trigger (wrangler.jsonc "triggers.crons", daily): consent sweep and retention pruning. */
   async scheduled(_event: unknown, env: Env, ctx: Ctx): Promise<void> {
     const store = openStore(d1(env.DB), env as unknown as Record<string, unknown>);
-    ctx.waitUntil(Promise.all([sweep(store), pruneExpiredSafely(store)]));
+    const sql = d1(env.DB);
+    const ontology = ontologyOrOff(sql, env);
+    // The product tables are created lazily by the store, so mirror into the ontology only after the sweep has opened them.
+    ctx.waitUntil(Promise.all([sweep(store), pruneExpiredSafely(store)]).then(() => ontology?.sync?.()));
   },
 };
