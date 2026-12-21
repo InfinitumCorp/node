@@ -98,8 +98,17 @@ export function createNodeHandler(opts: Partial<Options> = {}) {
   };
 }
 
+/** PORT from the environment: unset/blank means 8080; anything else must be an integer 1-65535
+ * (Number("") is 0, which would silently bind a random port, and "abc" is NaN). */
+export function parsePort(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === "") return 8080;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1 || n > 65535) throw new Error(`PORT must be an integer from 1 to 65535, got ${JSON.stringify(raw)}`);
+  return n;
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const port = Number(process.env.PORT ?? 8080);
+  const port = parsePort(process.env.PORT);
   const sql = nodeSqlite(process.env.NODE_DB ?? "node.db");
   const store = openStore(sql, process.env);
   sweepUnconsentedHotspots(store).then(
