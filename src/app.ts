@@ -128,7 +128,7 @@ const num = (v: unknown, lo: number, hi: number, name: string): number => {
 };
 const text = (v: unknown, max: number, name: string): string => {
   if (typeof v !== "string" || !v.trim() || v.length > max) throw new HttpError(400, `${name} is required (up to ${max} characters).`);
-  if (/[\u0000-\u001f\u007f]/.test(v)) throw new HttpError(400, `${name} can't contain control characters.`);
+  if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(v)) throw new HttpError(400, `${name} can't contain control characters.`);
   return v.trim();
 };
 // Wi-Fi allows 32 bytes, not 32 characters: ø or Cyrillic letters take 2 bytes each.
