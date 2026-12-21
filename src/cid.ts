@@ -157,7 +157,3 @@ export function createCidVerifier(
 }
 
 export class CidUnavailable extends Error {}
-
-/** The bearer a request carries: Authorization header, else ?token= (EventSource and <img> can't set headers). */
-export const presentedToken = (authorization: string | null | undefined, url: URL): string =>
-  authorization?.replace(/^Bearer\s+/i, "").trim() || url.searchParams.get("token") || "";
