@@ -58,6 +58,9 @@ export async function verifyCidJwt(
   } catch {
     return null;
   }
+  // JSON like `null`, `5` or `[]` decodes fine but is not a JWT header/payload.
+  const plain = (v: unknown) => typeof v === "object" && v !== null && !Array.isArray(v);
+  if (!plain(header) || !plain(claims)) return null;
   if (header.alg !== "ES256" || String(header.typ ?? "JWT").toLowerCase() !== opts.typ.toLowerCase()) return null;
   const jwk = opts.keys.find((k) => k.kty === "EC" && k.crv === "P-256" && (!header.kid || k.kid === header.kid) && (!k.use || k.use === "sig"));
   if (!jwk?.x || !jwk.y) return null;

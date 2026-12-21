@@ -167,3 +167,13 @@ test("cidIssuer only accepts https overrides; presentedToken prefers the header"
   assert.equal(presentedToken(null, url), "q");
   assert.equal(presentedToken("", new URL("https://node.test/")), "");
 });
+
+test("verifyCidJwt rejects segments that are valid JSON but not objects; the verifier answers null, not unavailable", async () => {
+  const sigPart = (await sign(good())).split(".")[2]!;
+  for (const bad of ["null", "5", "[]", '"x"']) {
+    assert.equal(await verifyCidJwt(`${enc(bad)}.${enc(good())}.${sigPart}`, opts), null, `header ${bad}`);
+    assert.equal(await verifyCidJwt(`${enc({ alg: "ES256", typ: "at+jwt", kid: "k1" })}.${enc(bad)}.${sigPart}`, opts), null, `payload ${bad}`);
+  }
+  const verify = createCidVerifier({ issuer: ISS, now: () => NOW, fetch: async () => Response.json({ keys: [pub] }) });
+  assert.equal(await verify(`${enc("null")}.${enc(good())}.${sigPart}`), null);
+});
