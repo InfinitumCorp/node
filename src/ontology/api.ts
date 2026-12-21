@@ -18,6 +18,7 @@
  *     POST /api/ontology/actions/:id              { params, dryRun? }
  *     GET  /api/ontology/audit?afterSeq&limit&action   (admin)
  *     GET  /api/ontology/audit/verify             (admin) recompute the hash chain
+ *     POST /api/ontology/sync                     (admin) mirror live routers/hotspots/quality samples
  *
  * Every route needs a principal, resolved from the x-node-ontology-key header (never a URL). Non-admin
  * principals are confined to their own tenant's rows by the domain's read scope on search, get, traversal
@@ -29,6 +30,7 @@ import type { LineageGraph } from "./lineage.ts";
 import type { MetricEngine } from "./metrics.ts";
 import type { OntologyRegistry, PropertyDefinition } from "./registry.ts";
 import { OntologyError, type FilterValue, type OntologyStore, type StoredObject } from "./store.ts";
+import { MAX_SYNC_SAMPLES, MAX_SYNC_WINDOW_DAYS, syncProductData } from "./sync.ts";
 
 export interface OntologyDomain {
   registry: OntologyRegistry;
@@ -312,14 +314,28 @@ export function createOntologyApi(opts: { domain: OntologyDomain; principal: Pri
       inputSchema: { type: "object", properties: {} },
       run: async (p) => { needAdmin(p); return audit.verify(); },
     },
+    ontology_sync_product: {
+      description: "Mirror the product's live hotspots, routers and recent quality samples into the ontology (admin).",
+      inputSchema: { type: "object", properties: { sinceDays: { type: "integer", minimum: 1, maximum: MAX_SYNC_WINDOW_DAYS },
+        maxSamples: { type: "integer", minimum: 1, maximum: MAX_SYNC_SAMPLES } } },
+      run: async (p, a) => {
+        needAdmin(p);
+        const days = optInt(a.sinceDays, "sinceDays", 1, MAX_SYNC_WINDOW_DAYS) ?? 7;
+        const now = store.now();
+        return syncProductData({ sql: store.sql, store, now, since: now - days * 86_400_000,
+          maxSamples: optInt(a.maxSamples, "maxSamples", 1, MAX_SYNC_SAMPLES) });
+      },
+    },
   };
 
+  const ADMIN_TOOLS = new Set(["ontology_audit", "ontology_audit_verify", "ontology_sync_product"]);
   const ACTION_PREFIX = "action_";
 
   function tools(p: Principal): ToolDescriptor[] {
     const out: ToolDescriptor[] = Object.entries(reads)
-      .filter(([name]) => isAdmin(p) || (name !== "ontology_audit" && name !== "ontology_audit_verify"))
-      .map(([name, t]) => ({ name, description: t.description, inputSchema: t.inputSchema, annotations: { readOnlyHint: true } }));
+      .filter(([name]) => isAdmin(p) || !ADMIN_TOOLS.has(name))
+      .map(([name, t]) => ({ name, description: t.description, inputSchema: t.inputSchema,
+        annotations: { readOnlyHint: name !== "ontology_sync_product" } }));
     for (const d of actions.describe(p)) {
       if (!d.allowed) continue;
       const required = Object.entries(d.parameters).filter(([, v]) => v.required).map(([k]) => k);
@@ -404,6 +420,7 @@ export function createOntologyApi(opts: { domain: OntologyDomain; principal: Pri
         if (path === "/api/ontology/lineage/upstream" && m === "GET") return reply(200, await call(p, "ontology_lineage_upstream", { id: q("id"), depth: q("depth") }));
         if (path === "/api/ontology/audit" && m === "GET") return reply(200, await call(p, "ontology_audit", { afterSeq: q("afterSeq"), limit: q("limit"), actionId: q("action") }));
         if (path === "/api/ontology/audit/verify" && m === "GET") return reply(200, await call(p, "ontology_audit_verify", {}));
+        if (path === "/api/ontology/sync" && m === "POST") return reply(200, await call(p, "ontology_sync_product", await readBody()));
 
         const seg = path.slice("/api/ontology/".length).split("/").map((s) => { try { return decodeURIComponent(s); } catch { return "\u0000"; } });
         if (seg[0] === "metrics" && seg.length === 2 && m === "POST") {

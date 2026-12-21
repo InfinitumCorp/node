@@ -140,6 +140,28 @@ Search and metric queries get the scope merged into their filter, so a caller's 
 Get and traversal calls hide rows that are out of scope. Another tenant's row answers **404**, exactly like a
 row that doesn't exist. Types without a tenant rule are admin-only.
 
+## Real data: syncing the product
+`src/ontology/sync.ts` mirrors the product's own tables into the ontology, so agents query live rows instead of
+a declarative sample:
+
+| Product table | Ontology object | Link |
+|---------------|-----------------|------|
+| `hotspots` | `Node` (kind `host`; `state` online unless inactive or paused) | `Tenant-owns-Node` |
+| `routers` | `Node` (kind `gateway`; `state` online while `sharing`, `registered_at` = `created_at`) | `Tenant-owns-Node` |
+| `quality_samples` (within the window) | `HealthCheck` (`node_id` = hotspot, `at` = hour, `ok`, `latency_ms`) | `Node-checked_by-HealthCheck` |
+| owner account id | `Tenant` with a stable pseudonymous id `tenantIdForOwner(owner)` | — |
+
+Privacy: `routers.key_hash` is never selected and accounts are never read; the owner becomes
+`tn_<16 hex of sha256("node:ontology:tenant:" + owner)>`, so the ontology is not a second directory of account
+ids. A non-admin principal for that owner sets `attrs.tenant_id` to that same pseudonym.
+
+Sync is idempotent (upserts and idempotent links), keeps only the last 7 days of quality samples by default
+(`sinceDays` 1–90, at most 2000 samples per run, newest first) and deletes `HealthCheck` objects older than the
+window. It never turns a `draining` node back online, so a governed `drain_node` survives later syncs.
+
+Run it as an admin with `POST /api/ontology/sync { sinceDays?, maxSamples? }` or the `ontology_sync_product`
+tool. It returns `{ at, since, tenants, nodes, healthChecks, links, skipped, pruned }`.
+
 ## API and agent surface
 Turn it on by setting `ONTOLOGY_PRINCIPALS`. On Cloudflare this is a Worker secret (`wrangler secret put
 ONTOLOGY_PRINCIPALS`); locally it is an environment variable. The value is JSON that holds only the **hashes** of
@@ -168,7 +190,8 @@ MCP-style tools:
 
 Read tools: `ontology_schema`, `ontology_search`, `ontology_get`, `ontology_neighbours`, `ontology_reachable`,
 `ontology_path`, `ontology_metric`, `ontology_lineage_impact`, `ontology_lineage_upstream`, `ontology_audit`
-(admin) and `ontology_audit_verify` (admin). Action tools are named `action_<id>` and accept `dryRun`.
+(admin), `ontology_audit_verify` (admin) and `ontology_sync_product` (admin). Action tools are named
+`action_<id>` and accept `dryRun`.
 
 REST routes are thin wrappers over the same tools:
 
@@ -185,6 +208,7 @@ GET  /api/ontology/lineage/upstream?id&depth
 POST /api/ontology/actions/:id                 { params, dryRun? }  -> 200 / 400 / 403 / 409
 GET  /api/ontology/audit?afterSeq&limit&action (admin)
 GET  /api/ontology/audit/verify                (admin)
+POST /api/ontology/sync                        { sinceDays?, maxSamples? } (admin)
 ```
 
 Request bodies are capped at 16 KB, like the rest of the API.
