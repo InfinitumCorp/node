@@ -130,3 +130,11 @@ test("metrics read the same values after a file-backed reopen", async () => {
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
+
+test("compileMetric accepts min/max over a numeric property", () => {
+  const r = domainRegistry();
+  const c = compileMetric(r, { id: "x", name: "x", targetTypeId: "Service", computation: "min(restarts)" });
+  assert.equal(c.fn, "min");
+  const d = compileMetric(r, { id: "y", name: "y", targetTypeId: "Service", computation: "max(restarts)" });
+  assert.equal(d.fn, "max");
+});
