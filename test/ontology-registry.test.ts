@@ -160,3 +160,10 @@ test("validateObject checks unknown properties, object/array shapes and finite n
   assert.equal(r.getObjectType("Node")!.properties.id.type, "string");
   assert.equal(r.getObjectType("Node")!.deprecated, undefined);
 });
+
+test("registering a duplicate object type id is rejected and keeps the original", () => {
+  const r = base();
+  assert.throws(() => r.registerObjectType({ id: "Node", name: "Node2", schemaVersion: 1, primaryKey: "id",
+    properties: { id: { type: "string", required: true } } }), (e) => e instanceof OntologySchemaError);
+  assert.equal(r.getObjectType("Node")?.name, "Node");
+});
