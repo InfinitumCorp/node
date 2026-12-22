@@ -143,3 +143,15 @@ test("lineage: impact of a leaf consumer is empty and upstream of a source is em
   const up = await g.upstream("source:a");
   assert.equal(up.total, 0);
 });
+
+test("lineage: diamond graph lists each downstream node once", async () => {
+  const g = await fresh();
+  await g.addEdge("source:a", "transform:l");
+  await g.addEdge("source:a", "transform:r");
+  await g.addEdge("transform:l", "consumer:c");
+  await g.addEdge("transform:r", "consumer:c");
+  const rep = await g.impact("source:a");
+  const ids = rep.entries.map((e) => e.node.id).sort();
+  assert.deepEqual(ids, ["consumer:c", "transform:l", "transform:r"]);
+  assert.equal(rep.total, 3);
+});
