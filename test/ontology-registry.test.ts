@@ -179,3 +179,12 @@ test("restoring a deprecated object and link type clears the flag and records hi
   r.deprecateLinkType("Node-hosts-Service", false, "restored");
   assert.equal(r.getLinkType("Node-hosts-Service")!.deprecated, undefined);
 });
+
+test("registering a link type with an unknown source or target object type is rejected", () => {
+  const r = base();
+  assert.throws(() => r.registerLinkType({ id: "Ghost-owns-Service", name: "owns", sourceTypeId: "Ghost", targetTypeId: "Service", cardinality: "one-to-many" }),
+    (e) => e instanceof OntologySchemaError);
+  assert.throws(() => r.registerLinkType({ id: "Node-owns-Ghost", name: "owns", sourceTypeId: "Node", targetTypeId: "Ghost", cardinality: "one-to-many" }),
+    (e) => e instanceof OntologySchemaError);
+  assert.equal(r.getLinkType("Ghost-owns-Service"), undefined);
+});

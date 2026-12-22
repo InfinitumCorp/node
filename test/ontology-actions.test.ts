@@ -208,3 +208,11 @@ test("actions: operator of tenant A cannot drain tenant B's node and the node st
   assert.notEqual(r.outcome, "committed");
   assert.equal((await store.getObject("Node", "n9"))!.data.state, "online");
 });
+
+test("actions: a viewer's dry-run is denied too and creates no objects", async () => {
+  const { actions, store } = await seeded();
+  const r = await actions.invoke(viewer, "register_node", { id: "n3", tenant_id: "tA", kind: "host" }, { dryRun: true });
+  assert.notEqual(r.outcome, "dry_run");
+  assert.equal(r.ok, false);
+  assert.equal(await store.getObject("Node", "n3"), undefined);
+});
