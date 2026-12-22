@@ -167,3 +167,15 @@ test("registering a duplicate object type id is rejected and keeps the original"
     properties: { id: { type: "string", required: true } } }), (e) => e instanceof OntologySchemaError);
   assert.equal(r.getObjectType("Node")?.name, "Node");
 });
+
+test("restoring a deprecated object and link type clears the flag and records history", () => {
+  const r = base();
+  r.deprecateObjectType("Node");
+  assert.equal(r.getObjectType("Node")!.deprecated, true);
+  r.deprecateObjectType("Node", false, "restored");
+  assert.equal(r.getObjectType("Node")!.deprecated, undefined);
+  assert.equal(r.getObjectTypeHistory("Node").at(-1)!.change, "restored");
+  r.deprecateLinkType("Node-hosts-Service");
+  r.deprecateLinkType("Node-hosts-Service", false, "restored");
+  assert.equal(r.getLinkType("Node-hosts-Service")!.deprecated, undefined);
+});
