@@ -132,3 +132,14 @@ test("lineage: removing a never-added edge is a no-op and leaves edges intact", 
   const again = await g.addEdge("source:d1.routers", "transform:ingest");
   assert.equal(again.relation, "feeds");
 });
+
+test("lineage: impact of a leaf consumer is empty and upstream of a source is empty", async () => {
+  const g = await fresh();
+  await g.addEdge("source:a", "transform:t1");
+  await g.addEdge("transform:t1", "consumer:c1");
+  const leaf = await g.impact("consumer:c1");
+  assert.equal(leaf.total, 0);
+  assert.deepEqual(leaf.entries, []);
+  const up = await g.upstream("source:a");
+  assert.equal(up.total, 0);
+});
