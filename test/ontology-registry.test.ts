@@ -195,3 +195,13 @@ test("registry refuses a schema version that does not increase", () => {
   assert.equal(r.getObjectType("Node")?.schemaVersion, 1);
   assert.equal(r.getObjectTypeHistory("Node").length, 1);
 });
+
+test("metric registration rejects duplicates, unknown targets and empty computations", () => {
+  const r = base();
+  const m = { id: "avg_latency", name: "Avg latency", targetTypeId: "Node", computation: "avg(latency_ms)" } as any;
+  r.registerMetricDefinition(m);
+  assert.throws(() => r.registerMetricDefinition(m), schemaErr(/already exists/));
+  assert.throws(() => r.registerMetricDefinition({ ...m, id: "m2", targetTypeId: "Nope" }), schemaErr(/Target object type does not exist/));
+  assert.throws(() => r.registerMetricDefinition({ ...m, id: "m3", computation: "  " }), schemaErr(/needs a computation/));
+  assert.equal(r.listMetricDefinitions().length, 1);
+});
