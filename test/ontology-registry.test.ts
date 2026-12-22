@@ -188,3 +188,10 @@ test("registering a link type with an unknown source or target object type is re
     (e) => e instanceof OntologySchemaError);
   assert.equal(r.getLinkType("Ghost-owns-Service"), undefined);
 });
+
+test("registry refuses a schema version that does not increase", () => {
+  const r = base();
+  assert.throws(() => r.updateObjectType("Node", { schemaVersion: 1 }), OntologySchemaError);
+  assert.equal(r.getObjectType("Node")?.schemaVersion, 1);
+  assert.equal(r.getObjectTypeHistory("Node").length, 1);
+});
