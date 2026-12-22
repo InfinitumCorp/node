@@ -138,3 +138,9 @@ test("compileMetric accepts min/max over a numeric property", () => {
   const d = compileMetric(r, { id: "y", name: "y", targetTypeId: "Service", computation: "max(restarts)" });
   assert.equal(d.fn, "max");
 });
+
+test("service_restarts filtered by node returns that node's total", async () => {
+  const { metrics } = await seeded();
+  assert.equal((await metrics.compute("service_restarts", { where: { node_id: "n1" } })).rows[0].value, 2);
+  assert.equal((await metrics.compute("service_restarts", { where: { node_id: "n2" } })).rows[0].value, 1);
+});

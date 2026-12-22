@@ -216,3 +216,11 @@ test("actions: a viewer's dry-run is denied too and creates no objects", async (
   assert.equal(r.ok, false);
   assert.equal(await store.getObject("Node", "n3"), undefined);
 });
+
+test("actions: restart_service on a missing service fails without creating it", async () => {
+  const { actions, store } = await seeded();
+  const r = await actions.invoke(agentA, "restart_service", { id: "nope" });
+  assert.equal(r.ok, false);
+  assert.notEqual(r.outcome, "committed");
+  assert.equal(await store.getObject("Service", "nope"), undefined);
+});
