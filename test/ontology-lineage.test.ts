@@ -155,3 +155,15 @@ test("lineage: diamond graph lists each downstream node once", async () => {
   assert.deepEqual(ids, ["consumer:c", "transform:l", "transform:r"]);
   assert.equal(rep.total, 3);
 });
+
+test("lineage: self edges, cycles and bad relations are rejected", async () => {
+  const g = await fresh();
+  await g.addNode("source:a");
+  await g.addNode("source:b");
+  await g.addNode("source:c");
+  await assert.rejects(g.addEdge("source:a", "source:a"), code("lineage_self_edge"));
+  await g.addEdge("source:a", "source:b");
+  await g.addEdge("source:b", "source:c");
+  await assert.rejects(g.addEdge("source:c", "source:a"), code("lineage_cycle"));
+  await assert.rejects(g.addEdge("source:a", "source:c", { relation: "Bad Relation!" }), code("invalid_lineage_relation"));
+});
