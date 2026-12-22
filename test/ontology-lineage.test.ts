@@ -124,3 +124,11 @@ test("lineage: persists across reopen of a file-backed SQLite database", async (
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
+
+test("lineage: removing a never-added edge is a no-op and leaves edges intact", async () => {
+  const g = await fresh();
+  await g.addEdge("source:d1.routers", "transform:ingest");
+  assert.equal(await g.removeEdge("transform:ingest", "source:d1.routers"), false);
+  const again = await g.addEdge("source:d1.routers", "transform:ingest");
+  assert.equal(again.relation, "feeds");
+});
