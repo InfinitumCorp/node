@@ -240,3 +240,14 @@ test("shortestPath respects maxDepth and finds the path once the limit is large 
   const found = await s.shortestPath(from, to, { maxDepth: 3 });
   assert.deepEqual(found?.map((x) => x.pk), ["p1", "p2", "p3", "p4"]);
 });
+
+test("search supports gt, gte and contains filters", async () => {
+  const s = await store();
+  await s.putObject("Node", { id: "node-a", region: "eu-west", latency_ms: 40 });
+  await s.putObject("Node", { id: "node-b", region: "us-east", latency_ms: 10 });
+  await s.putObject("Node", { id: "node-c", region: "eu-north", latency_ms: 25 });
+  const pks = async (where: Record<string, any>) => (await s.search("Node", { where })).map((o) => o.pk);
+  assert.deepEqual(await pks({ latency_ms: { gt: 25 } }), ["node-a"]);
+  assert.deepEqual(await pks({ latency_ms: { gte: 25 } }), ["node-a", "node-c"]);
+  assert.deepEqual(await pks({ region: { contains: "eu" } }), ["node-a", "node-c"]);
+});
