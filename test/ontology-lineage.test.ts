@@ -177,3 +177,13 @@ test("lineage: listNodes filters by kind and getNode returns undefined for unkno
   assert.equal((await g.listNodes()).length, 3);
   assert.equal(await g.getNode("source:missing"), undefined);
 });
+
+test("lineage: removeEdge deletes an edge, reports false when absent, and updates impact", async () => {
+  const g = await fresh();
+  await g.addEdge("source:a", "transform:t");
+  await g.addEdge("transform:t", "consumer:c");
+  assert.equal((await g.impact("source:a")).total, 2);
+  assert.equal(await g.removeEdge("transform:t", "consumer:c"), true);
+  assert.equal(await g.removeEdge("transform:t", "consumer:c"), false);
+  assert.equal((await g.impact("source:a")).total, 1);
+});
