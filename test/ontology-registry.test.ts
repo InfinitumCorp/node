@@ -231,3 +231,14 @@ test("restoring a deprecated object type clears the flag and allows writes again
   assert.equal(back.deprecated, undefined);
   await s.putObject("Node", { id: "n9" });
 });
+
+test("primary key must be a string/number property and defaults to id", () => {
+  const r = new OntologyRegistry(() => 1);
+  assert.throws(
+    () => r.registerObjectType({ id: "Bad", name: "Bad", schemaVersion: 1, primaryKey: "flag", properties: { flag: { type: "boolean" } } }),
+    schemaErr(/primary key flag must be a string or number/),
+  );
+  assert.equal(r.getObjectType("Bad"), undefined);
+  r.registerObjectType({ id: "Ok", name: "Ok", schemaVersion: 1, properties: { id: { type: "string", required: true } } } as any);
+  assert.equal(r.getObjectType("Ok")?.primaryKey, "id");
+});

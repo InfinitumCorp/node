@@ -247,3 +247,11 @@ test("actions: repeated restart_service commits accumulate restarts and each is 
   assert.equal((await store.getObject("Service", "s1"))!.data.restarts, 4);
   assert.equal((await audit.list()).length, before + 2);
 });
+
+test("actions: operator of tenant A cannot register a node into tenant B and nothing is written", async () => {
+  const { actions, store } = await seeded();
+  const r = await actions.invoke(opA, "register_node", { id: "nX", tenant_id: "tB", kind: "host" });
+  assert.equal(r.ok, false);
+  assert.equal(r.outcome, "denied");
+  assert.equal(await store.getObject("Node", "nX"), undefined);
+});
