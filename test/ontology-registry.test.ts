@@ -212,3 +212,11 @@ test("registering a duplicate object type is rejected and keeps the original", (
   assert.throws(() => r.registerObjectType({ ...(before as any) }), (e) => e instanceof OntologySchemaError);
   assert.equal(r.getObjectType("Node")?.schemaVersion, before?.schemaVersion);
 });
+
+test("putObject rejects an unknown property and persists nothing", async () => {
+  const r = base();
+  const s = new OntologyStore(r, nodeSqlite(), () => 1);
+  await s.init();
+  await assert.rejects(s.putObject("Node", { id: "nx", colour: "grey" }), (e) => e instanceof OntologyError);
+  assert.equal(await s.getObject("Node", "nx"), undefined);
+});
