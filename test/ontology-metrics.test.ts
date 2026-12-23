@@ -144,3 +144,8 @@ test("service_restarts filtered by node returns that node's total", async () => 
   assert.equal((await metrics.compute("service_restarts", { where: { node_id: "n1" } })).rows[0].value, 2);
   assert.equal((await metrics.compute("service_restarts", { where: { node_id: "n2" } })).rows[0].value, 1);
 });
+
+test("compute rejects an unknown metric with unknown_metric", async () => {
+  const { metrics } = await seeded();
+  await assert.rejects(() => metrics.compute("no_such_metric"), (e: any) => e.code === "unknown_metric");
+});
