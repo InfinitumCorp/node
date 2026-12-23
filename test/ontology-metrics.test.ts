@@ -149,3 +149,10 @@ test("compute rejects an unknown metric with unknown_metric", async () => {
   const { metrics } = await seeded();
   await assert.rejects(() => metrics.compute("no_such_metric"), (e: any) => e.code === "unknown_metric");
 });
+
+test("define refuses a metric that does not compile and leaves it unregistered", async () => {
+  const { metrics } = await seeded();
+  const bad: any = { id: "bad_metric", name: "bad", targetType: "NoSuchType", computation: "count()" };
+  assert.throws(() => metrics.define(bad));
+  await assert.rejects(() => metrics.compute("bad_metric"), (e: any) => e.code === "unknown_metric");
+});
