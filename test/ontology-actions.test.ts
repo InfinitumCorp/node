@@ -238,3 +238,12 @@ test("actions: drain_node on a missing node fails without creating it, and unkno
   }
   if (outcome !== undefined) assert.notEqual(outcome, "committed");
 });
+
+test("actions: repeated restart_service commits accumulate restarts and each is audited", async () => {
+  const { actions, store, audit } = await seeded();
+  const before = (await audit.list()).length;
+  await actions.invoke(agentA, "restart_service", { id: "s1" });
+  await actions.invoke(agentA, "restart_service", { id: "s1" });
+  assert.equal((await store.getObject("Service", "s1"))!.data.restarts, 4);
+  assert.equal((await audit.list()).length, before + 2);
+});
