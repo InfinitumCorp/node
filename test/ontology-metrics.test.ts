@@ -156,3 +156,15 @@ test("define refuses a metric that does not compile and leaves it unregistered",
   assert.throws(() => metrics.define(bad));
   await assert.rejects(() => metrics.compute("bad_metric"), (e: any) => e.code === "unknown_metric");
 });
+
+test("uptime and latency group by node_id with expected per-node values", async () => {
+  const { metrics } = await seeded();
+  const up = await metrics.compute("uptime", { groupBy: ["node_id"] });
+  const byNode = (rows: any[]) => Object.fromEntries(rows.map((r) => [r.group.node_id, r.value]));
+  const u = byNode(up.rows);
+  assert.equal(u.n1, 0.75);
+  assert.equal(u.n2, 0.5);
+  const lat = byNode((await metrics.compute("latency", { groupBy: ["node_id"] })).rows);
+  assert.equal(lat.n1, 20);
+  assert.equal(lat.n2, 60);
+});

@@ -280,3 +280,12 @@ test("searchPage reports total before offset/limit and clamps negative offset", 
   assert.equal(z.objects.length, 0);
   assert.equal(z.total, 6);
 });
+
+test("re-putting an object keeps createdAt and advances updatedAt", async () => {
+  const s = await store();
+  const a = await s.putObject("Node", { id: "r1", region: "eu" });
+  const b = await s.putObject("Node", { id: "r1", region: "us" });
+  assert.equal(b.createdAt, a.createdAt);
+  assert.ok(b.updatedAt > a.updatedAt);
+  assert.equal((await s.getObject("Node", "r1"))?.data.region, "us");
+});
