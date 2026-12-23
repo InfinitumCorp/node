@@ -195,3 +195,39 @@ test("registry refuses a schema version that does not increase", () => {
   assert.equal(r.getObjectType("Node")?.schemaVersion, 1);
   assert.equal(r.getObjectTypeHistory("Node").length, 1);
 });
+
+test("metric registration rejects duplicates, unknown targets and empty computations", () => {
+  const r = base();
+  const m = { id: "avg_latency", name: "Avg latency", targetTypeId: "Node", computation: "avg(latency_ms)" } as any;
+  r.registerMetricDefinition(m);
+  assert.throws(() => r.registerMetricDefinition(m), schemaErr(/already exists/));
+  assert.throws(() => r.registerMetricDefinition({ ...m, id: "m2", targetTypeId: "Nope" }), schemaErr(/Target object type does not exist/));
+  assert.throws(() => r.registerMetricDefinition({ ...m, id: "m3", computation: "  " }), schemaErr(/needs a computation/));
+  assert.equal(r.listMetricDefinitions().length, 1);
+});
+
+test("registering a duplicate object type is rejected and keeps the original", () => {
+  const r = base();
+  const before = r.getObjectType("Node");
+  assert.throws(() => r.registerObjectType({ ...(before as any) }), (e) => e instanceof OntologySchemaError);
+  assert.equal(r.getObjectType("Node")?.schemaVersion, before?.schemaVersion);
+});
+
+test("putObject rejects an unknown property and persists nothing", async () => {
+  const r = base();
+  const s = new OntologyStore(r, nodeSqlite(), () => 1);
+  await s.init();
+  await assert.rejects(s.putObject("Node", { id: "nx", colour: "grey" }), (e) => e instanceof OntologyError);
+  assert.equal(await s.getObject("Node", "nx"), undefined);
+});
+
+test("restoring a deprecated object type clears the flag and allows writes again", async () => {
+  const r = base();
+  const s = new OntologyStore(r, nodeSqlite());
+  await s.init();
+  r.deprecateObjectType("Node");
+  await assert.rejects(s.putObject("Node", { id: "n9" }), (e) => e instanceof OntologyError && e.code === "deprecated_type");
+  const back = r.deprecateObjectType("Node", false, "restored");
+  assert.equal(back.deprecated, undefined);
+  await s.putObject("Node", { id: "n9" });
+});

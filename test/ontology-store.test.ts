@@ -189,3 +189,65 @@ test("traversal terminates on cycles and never returns the start node", async ()
   const self = await s.shortestPath({ typeId: "Node", pk: "c1" }, { typeId: "Node", pk: "c2" }, { maxDepth: 50 });
   assert.deepEqual(self?.map((p) => p.pk), ["c1", "c2"]);
 });
+
+test("unlink removes one link only and neighbours honour direction", async () => {
+  const s = await store();
+  for (const id of ["u1", "u2", "u3"]) await s.putObject("Node", { id, region: "eu" });
+  await s.link("Node-peers_with-Node", "u1", "u2");
+  await s.link("Node-peers_with-Node", "u1", "u3");
+  assert.equal(await s.unlink("Node-peers_with-Node", "u1", "u2"), true);
+  assert.equal(await s.unlink("Node-peers_with-Node", "u1", "u2"), false);
+  const out = await s.neighbours("Node", "u1", { direction: "out" });
+  assert.deepEqual(out.map((n) => n.object.pk), ["u3"]);
+  const inc = await s.neighbours("Node", "u1", { direction: "in" });
+  assert.equal(inc.length, 0);
+  const into = await s.neighbours("Node", "u3", { direction: "in" });
+  assert.deepEqual(into.map((n) => n.object.pk), ["u1"]);
+});
+
+test("deleteObject returns false for a missing object and true once for an existing one", async () => {
+  const s = await store();
+  assert.equal(await s.deleteObject("Node", "ghost"), false);
+  await s.putObject("Node", { id: "n9", region: "eu" });
+  assert.equal(await s.deleteObject("Node", "n9"), true);
+  assert.equal(await s.deleteObject("Node", "n9"), false);
+  assert.equal(await s.getObject("Node", "n9"), undefined);
+});
+
+test("link to a missing endpoint is rejected and does not create a link", async () => {
+  const s = await store();
+  await s.putObject("Node", { id: "m1", region: "eu" });
+  await assert.rejects(() => s.link("Node-peers_with-Node", "m1", "nope"), OntologyError);
+  const out = await s.neighbours("Node", "m1", { direction: "both" });
+  assert.equal(out.length, 0);
+});
+
+test("putObject rejects a write missing a required property and stores nothing", async () => {
+  const s = await store();
+  await assert.rejects(() => s.putObject("Node", { id: "r1" }), OntologyError);
+  assert.equal(await s.getObject("Node", "r1"), undefined);
+});
+
+test("shortestPath respects maxDepth and finds the path once the limit is large enough", async () => {
+  const s = await store();
+  for (const id of ["p1", "p2", "p3", "p4"]) await s.putObject("Node", { id, region: "eu" });
+  await s.link("Node-peers_with-Node", "p1", "p2");
+  await s.link("Node-peers_with-Node", "p2", "p3");
+  await s.link("Node-peers_with-Node", "p3", "p4");
+  const from = { typeId: "Node", pk: "p1" };
+  const to = { typeId: "Node", pk: "p4" };
+  assert.equal(await s.shortestPath(from, to, { maxDepth: 2 }), undefined);
+  const found = await s.shortestPath(from, to, { maxDepth: 3 });
+  assert.deepEqual(found?.map((x) => x.pk), ["p1", "p2", "p3", "p4"]);
+});
+
+test("search supports gt, gte and contains filters", async () => {
+  const s = await store();
+  await s.putObject("Node", { id: "node-a", region: "eu-west", latency_ms: 40 });
+  await s.putObject("Node", { id: "node-b", region: "us-east", latency_ms: 10 });
+  await s.putObject("Node", { id: "node-c", region: "eu-north", latency_ms: 25 });
+  const pks = async (where: Record<string, any>) => (await s.search("Node", { where })).map((o) => o.pk);
+  assert.deepEqual(await pks({ latency_ms: { gt: 25 } }), ["node-a"]);
+  assert.deepEqual(await pks({ latency_ms: { gte: 25 } }), ["node-a", "node-c"]);
+  assert.deepEqual(await pks({ region: { contains: "eu" } }), ["node-a", "node-c"]);
+});
