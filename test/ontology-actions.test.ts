@@ -224,3 +224,17 @@ test("actions: restart_service on a missing service fails without creating it", 
   assert.notEqual(r.outcome, "committed");
   assert.equal(await store.getObject("Service", "nope"), undefined);
 });
+
+test("actions: drain_node on a missing node fails without creating it, and unknown action names throw or fail cleanly", async () => {
+  const { actions, store } = await seeded();
+  const r = await actions.invoke(admin, "drain_node", { id: "ghost" });
+  assert.notEqual(r.outcome, "committed");
+  assert.equal(await store.getObject("Node", "ghost"), undefined);
+  let outcome: string | undefined;
+  try {
+    outcome = (await actions.invoke(admin, "no_such_action", {})).outcome;
+  } catch (e) {
+    assert.ok(e instanceof Error);
+  }
+  if (outcome !== undefined) assert.notEqual(outcome, "committed");
+});
