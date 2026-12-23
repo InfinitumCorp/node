@@ -227,3 +227,16 @@ test("putObject rejects a write missing a required property and stores nothing",
   await assert.rejects(() => s.putObject("Node", { id: "r1" }), OntologyError);
   assert.equal(await s.getObject("Node", "r1"), undefined);
 });
+
+test("shortestPath respects maxDepth and finds the path once the limit is large enough", async () => {
+  const s = await store();
+  for (const id of ["p1", "p2", "p3", "p4"]) await s.putObject("Node", { id, region: "eu" });
+  await s.link("Node-peers_with-Node", "p1", "p2");
+  await s.link("Node-peers_with-Node", "p2", "p3");
+  await s.link("Node-peers_with-Node", "p3", "p4");
+  const from = { typeId: "Node", pk: "p1" };
+  const to = { typeId: "Node", pk: "p4" };
+  assert.equal(await s.shortestPath(from, to, { maxDepth: 2 }), undefined);
+  const found = await s.shortestPath(from, to, { maxDepth: 3 });
+  assert.deepEqual(found?.map((x) => x.pk), ["p1", "p2", "p3", "p4"]);
+});
