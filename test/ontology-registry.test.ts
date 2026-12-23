@@ -220,3 +220,14 @@ test("putObject rejects an unknown property and persists nothing", async () => {
   await assert.rejects(s.putObject("Node", { id: "nx", colour: "grey" }), (e) => e instanceof OntologyError);
   assert.equal(await s.getObject("Node", "nx"), undefined);
 });
+
+test("restoring a deprecated object type clears the flag and allows writes again", async () => {
+  const r = base();
+  const s = new OntologyStore(r, nodeSqlite());
+  await s.init();
+  r.deprecateObjectType("Node");
+  await assert.rejects(s.putObject("Node", { id: "n9" }), (e) => e instanceof OntologyError && e.code === "deprecated_type");
+  const back = r.deprecateObjectType("Node", false, "restored");
+  assert.equal(back.deprecated, undefined);
+  await s.putObject("Node", { id: "n9" });
+});
