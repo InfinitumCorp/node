@@ -213,3 +213,11 @@ test("deleteObject returns false for a missing object and true once for an exist
   assert.equal(await s.deleteObject("Node", "n9"), false);
   assert.equal(await s.getObject("Node", "n9"), undefined);
 });
+
+test("link to a missing endpoint is rejected and does not create a link", async () => {
+  const s = await store();
+  await s.putObject("Node", { id: "m1", region: "eu" });
+  await assert.rejects(() => s.link("Node-peers_with-Node", "m1", "nope"), OntologyError);
+  const out = await s.neighbours("Node", "m1", { direction: "both" });
+  assert.equal(out.length, 0);
+});
