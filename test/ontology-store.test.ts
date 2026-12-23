@@ -265,3 +265,18 @@ test("search supports lt, lte, ne, in filters and a result limit", async () => {
   assert.deepEqual(await pks({ region: { in: ["us-east", "eu-north"] } }), ["node-b", "node-c"]);
   assert.equal((await pks({ latency_ms: { gte: 0 } }, 2)).length, 2);
 });
+
+test("searchPage reports total before offset/limit and clamps negative offset", async () => {
+  const s = await store();
+  for (const id of ["a", "b", "c", "d", "e"]) await s.putObject("Node", { id, region: "eu" });
+  await s.putObject("Node", { id: "z", region: "us" });
+  const p = await s.searchPage("Node", { where: { region: "eu" }, offset: 2, limit: 2 });
+  assert.equal(p.total, 5);
+  assert.deepEqual(p.objects.map((o) => o.pk), ["c", "d"]);
+  const q = await s.searchPage("Node", { where: { region: "eu" }, offset: -4, limit: 1 });
+  assert.equal(q.offset, 0);
+  assert.deepEqual(q.objects.map((o) => o.pk), ["a"]);
+  const z = await s.searchPage("Node", { limit: 0 });
+  assert.equal(z.objects.length, 0);
+  assert.equal(z.total, 6);
+});
