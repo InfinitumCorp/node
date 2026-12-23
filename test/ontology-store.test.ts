@@ -251,3 +251,17 @@ test("search supports gt, gte and contains filters", async () => {
   assert.deepEqual(await pks({ latency_ms: { gte: 25 } }), ["node-a", "node-c"]);
   assert.deepEqual(await pks({ region: { contains: "eu" } }), ["node-a", "node-c"]);
 });
+
+test("search supports lt, lte, ne, in filters and a result limit", async () => {
+  const s = await store();
+  await s.putObject("Node", { id: "node-a", region: "eu-west", latency_ms: 40 });
+  await s.putObject("Node", { id: "node-b", region: "us-east", latency_ms: 10 });
+  await s.putObject("Node", { id: "node-c", region: "eu-north", latency_ms: 25 });
+  const pks = async (where: Record<string, any>, limit?: number) =>
+    (await s.search("Node", { where, limit })).map((o) => o.pk);
+  assert.deepEqual(await pks({ latency_ms: { lt: 25 } }), ["node-b"]);
+  assert.deepEqual(await pks({ latency_ms: { lte: 25 } }), ["node-b", "node-c"]);
+  assert.deepEqual(await pks({ region: { ne: "us-east" } }), ["node-a", "node-c"]);
+  assert.deepEqual(await pks({ region: { in: ["us-east", "eu-north"] } }), ["node-b", "node-c"]);
+  assert.equal((await pks({ latency_ms: { gte: 0 } }, 2)).length, 2);
+});
