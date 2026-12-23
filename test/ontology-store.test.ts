@@ -204,3 +204,12 @@ test("unlink removes one link only and neighbours honour direction", async () =>
   const into = await s.neighbours("Node", "u3", { direction: "in" });
   assert.deepEqual(into.map((n) => n.object.pk), ["u1"]);
 });
+
+test("deleteObject returns false for a missing object and true once for an existing one", async () => {
+  const s = await store();
+  assert.equal(await s.deleteObject("Node", "ghost"), false);
+  await s.putObject("Node", { id: "n9", region: "eu" });
+  assert.equal(await s.deleteObject("Node", "n9"), true);
+  assert.equal(await s.deleteObject("Node", "n9"), false);
+  assert.equal(await s.getObject("Node", "n9"), undefined);
+});
