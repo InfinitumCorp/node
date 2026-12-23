@@ -167,3 +167,13 @@ test("lineage: self edges, cycles and bad relations are rejected", async () => {
   await assert.rejects(g.addEdge("source:c", "source:a"), code("lineage_cycle"));
   await assert.rejects(g.addEdge("source:a", "source:c", { relation: "Bad Relation!" }), code("invalid_lineage_relation"));
 });
+
+test("lineage: listNodes filters by kind and getNode returns undefined for unknown ids", async () => {
+  const g = await fresh();
+  await g.addEdge("source:a", "transform:t");
+  await g.addEdge("transform:t", "consumer:c");
+  const sources = await g.listNodes("source");
+  assert.deepEqual(sources.map((n) => n.id), ["source:a"]);
+  assert.equal((await g.listNodes()).length, 3);
+  assert.equal(await g.getNode("source:missing"), undefined);
+});
