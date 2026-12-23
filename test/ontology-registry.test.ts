@@ -205,3 +205,10 @@ test("metric registration rejects duplicates, unknown targets and empty computat
   assert.throws(() => r.registerMetricDefinition({ ...m, id: "m3", computation: "  " }), schemaErr(/needs a computation/));
   assert.equal(r.listMetricDefinitions().length, 1);
 });
+
+test("registering a duplicate object type is rejected and keeps the original", () => {
+  const r = base();
+  const before = r.getObjectType("Node");
+  assert.throws(() => r.registerObjectType({ ...(before as any) }), (e) => e instanceof OntologySchemaError);
+  assert.equal(r.getObjectType("Node")?.schemaVersion, before?.schemaVersion);
+});
