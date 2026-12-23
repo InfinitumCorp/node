@@ -221,3 +221,9 @@ test("link to a missing endpoint is rejected and does not create a link", async 
   const out = await s.neighbours("Node", "m1", { direction: "both" });
   assert.equal(out.length, 0);
 });
+
+test("putObject rejects a write missing a required property and stores nothing", async () => {
+  const s = await store();
+  await assert.rejects(() => s.putObject("Node", { id: "r1" }), OntologyError);
+  assert.equal(await s.getObject("Node", "r1"), undefined);
+});
