@@ -189,3 +189,18 @@ test("traversal terminates on cycles and never returns the start node", async ()
   const self = await s.shortestPath({ typeId: "Node", pk: "c1" }, { typeId: "Node", pk: "c2" }, { maxDepth: 50 });
   assert.deepEqual(self?.map((p) => p.pk), ["c1", "c2"]);
 });
+
+test("unlink removes one link only and neighbours honour direction", async () => {
+  const s = await store();
+  for (const id of ["u1", "u2", "u3"]) await s.putObject("Node", { id, region: "eu" });
+  await s.link("Node-peers_with-Node", "u1", "u2");
+  await s.link("Node-peers_with-Node", "u1", "u3");
+  assert.equal(await s.unlink("Node-peers_with-Node", "u1", "u2"), true);
+  assert.equal(await s.unlink("Node-peers_with-Node", "u1", "u2"), false);
+  const out = await s.neighbours("Node", "u1", { direction: "out" });
+  assert.deepEqual(out.map((n) => n.object.pk), ["u3"]);
+  const inc = await s.neighbours("Node", "u1", { direction: "in" });
+  assert.equal(inc.length, 0);
+  const into = await s.neighbours("Node", "u3", { direction: "in" });
+  assert.deepEqual(into.map((n) => n.object.pk), ["u1"]);
+});
