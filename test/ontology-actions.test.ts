@@ -255,3 +255,11 @@ test("actions: operator of tenant A cannot register a node into tenant B and not
   assert.equal(r.outcome, "denied");
   assert.equal(await store.getObject("Node", "nX"), undefined);
 });
+
+test("actions: a viewer cannot restart a service and the restart counter is unchanged", async () => {
+  const { actions, store } = await seeded();
+  const r = await actions.invoke(viewer, "restart_service", { id: "s1" });
+  assert.equal(r.ok, false);
+  assert.equal(r.outcome, "denied");
+  assert.equal((await store.getObject("Service", "s1"))!.data.restarts, 2);
+});
