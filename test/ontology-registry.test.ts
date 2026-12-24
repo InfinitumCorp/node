@@ -242,3 +242,14 @@ test("primary key must be a string/number property and defaults to id", () => {
   r.registerObjectType({ id: "Ok", name: "Ok", schemaVersion: 1, properties: { id: { type: "string", required: true } } } as any);
   assert.equal(r.getObjectType("Ok")?.primaryKey, "id");
 });
+
+test("deprecating an unknown object or link type is rejected", () => {
+  const r = base();
+  assert.throws(() => r.deprecateObjectType("Nope"));
+  assert.throws(() => r.deprecateLinkType("Nope"));
+});
+
+test("registry refuses a duplicate link type id", () => {
+  const r = base();
+  assert.throws(() => r.registerLinkType({ id: "Node-hosts-Service", name: "hosts", sourceTypeId: "Node", targetTypeId: "Service", cardinality: "one-to-many" }));
+});

@@ -187,3 +187,15 @@ test("lineage: removeEdge deletes an edge, reports false when absent, and update
   assert.equal(await g.removeEdge("transform:t", "consumer:c"), false);
   assert.equal((await g.impact("source:a")).total, 1);
 });
+
+test("lineage: edges() returns downstream and upstream edges per direction", async () => {
+  const g = await fresh();
+  await g.addEdge("source:a", "transform:t");
+  await g.addEdge("transform:t", "consumer:c");
+  const down = await g.edges("transform:t", "down");
+  const up = await g.edges("transform:t", "up");
+  assert.equal(down.length, 1);
+  assert.equal(down[0].to, "consumer:c");
+  assert.equal(up.length, 1);
+  assert.equal(up[0].from, "source:a");
+});

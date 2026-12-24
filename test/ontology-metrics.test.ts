@@ -176,3 +176,10 @@ test("service_restarts grouped by node_id sums per node", async () => {
   assert.equal(m.n1, 2);
   assert.equal(m.n2, 1);
 });
+
+test("compileMetric is deterministic for the same definition", async () => {
+  const d = await openDomain((r) => new OntologyStore(r, nodeSqlite(), () => 1));
+  const m = DOMAIN_METRICS[0];
+  assert.deepEqual(compileMetric(d.store.registry, m), compileMetric(d.store.registry, m));
+  closeAllNodeSqlite();
+});
