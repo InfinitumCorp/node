@@ -168,3 +168,11 @@ test("uptime and latency group by node_id with expected per-node values", async 
   assert.equal(lat.n1, 20);
   assert.equal(lat.n2, 60);
 });
+
+test("service_restarts grouped by node_id sums per node", async () => {
+  const { metrics } = await seeded();
+  const r = await metrics.compute("service_restarts", { groupBy: ["node_id"] });
+  const m = Object.fromEntries(r.rows.map((x: any) => [x.group.node_id, x.value]));
+  assert.equal(m.n1, 2);
+  assert.equal(m.n2, 1);
+});

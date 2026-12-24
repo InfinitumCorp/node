@@ -263,3 +263,10 @@ test("actions: a viewer cannot restart a service and the restart counter is unch
   assert.equal(r.outcome, "denied");
   assert.equal((await store.getObject("Service", "s1"))!.data.restarts, 2);
 });
+
+test("actions: admin may drain a node in any tenant", async () => {
+  const { actions, store } = await seeded();
+  const r = await actions.invoke(admin, "drain_node", { id: "n9" });
+  assert.equal(r.outcome, "committed");
+  assert.equal((await store.getObject("Node", "n9"))!.data.state, "draining");
+});

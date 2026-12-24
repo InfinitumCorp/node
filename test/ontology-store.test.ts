@@ -289,3 +289,11 @@ test("re-putting an object keeps createdAt and advances updatedAt", async () => 
   assert.ok(b.updatedAt > a.updatedAt);
   assert.equal((await s.getObject("Node", "r1"))?.data.region, "us");
 });
+
+test("unknown object type and unknown link type are rejected with stable codes", async () => {
+  const s = await store();
+  await assert.rejects(s.putObject("Ghost", { id: "g1" }), code("unknown_type"));
+  await s.putObject("Node", { id: "n1", region: "eu" });
+  await s.putObject("Service", { id: "s1" });
+  await assert.rejects(s.link("Node-ghosts-Service", "n1", "s1"), code("unknown_link_type"));
+});
