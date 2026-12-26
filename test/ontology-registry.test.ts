@@ -253,3 +253,10 @@ test("registry refuses a duplicate link type id", () => {
   const r = base();
   assert.throws(() => r.registerLinkType({ id: "Node-hosts-Service", name: "hosts", sourceTypeId: "Node", targetTypeId: "Service", cardinality: "one-to-many" }));
 });
+
+test("registry lists object and link types after registration", () => {
+  const r = base();
+  assert.deepEqual(r.listObjectTypes().map((t) => t.id).sort(), ["Node", "Service"]);
+  assert.deepEqual(r.listLinkTypes().map((l) => l.id), ["Node-hosts-Service"]);
+  assert.equal(r.getObjectType("Missing"), undefined);
+});

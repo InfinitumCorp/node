@@ -199,3 +199,16 @@ test("lineage: edges() returns downstream and upstream edges per direction", asy
   assert.equal(up.length, 1);
   assert.equal(up[0].from, "source:a");
 });
+
+test("lineage: impact depth limit applies and cycles are refused", async () => {
+  const g = await fresh();
+  await g.addEdge("source:a", "transform:t");
+  await g.addEdge("transform:t", "consumer:c");
+  await assert.rejects(() => g.addEdge("consumer:c", "source:a"), (e: any) => e.code === "lineage_cycle");
+  const full = await g.impact("source:a");
+  const byId = Object.fromEntries(full.entries.map((e) => [e.node.id, e.depth]));
+  assert.equal(byId["transform:t"], 1);
+  assert.equal(byId["consumer:c"], 2);
+  const shallow = await g.impact("source:a", { depth: 1 });
+  assert.deepEqual(shallow.entries.map((e) => e.node.id), ["transform:t"]);
+});
