@@ -300,3 +300,11 @@ test("unknown action is refused without touching audit log", async () => {
   });
   closeAllNodeSqlite();
 });
+
+test("actions: register_node for an existing id fails node_not_registered and leaves the node untouched", async () => {
+  const { actions, store } = await seeded();
+  const r = await actions.invoke(opA, "register_node", { id: "n1", tenant_id: "tA", kind: "host" });
+  assert.equal(r.ok, false);
+  assert.equal(r.outcome, "precondition_failed");
+  assert.equal((await store.getObject("Node", "n1"))!.data.kind, "gateway");
+});
