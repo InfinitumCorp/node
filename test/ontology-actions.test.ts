@@ -349,3 +349,14 @@ test("actions: drain_node by a viewer is denied, leaves the node online and the 
   assert.equal((await store.getObject("Node", "n1"))!.data.state, "online");
   assert.equal((await audit.verify()).ok, true);
 });
+
+test("actions: a provisioner cannot drain or restart, and the node and service stay untouched", async () => {
+  const { actions, store, audit } = await seeded();
+  const d = await actions.invoke(provA, "drain_node", { id: "n1" });
+  assert.equal(d.outcome, "denied");
+  const r = await actions.invoke(provA, "restart_service", { id: "s1" });
+  assert.equal(r.outcome, "denied");
+  assert.equal((await store.getObject("Node", "n1"))!.data.state, "online");
+  assert.equal((await store.getObject("Service", "s1"))!.data.restarts, 2);
+  assert.equal((await audit.verify()).ok, true);
+});
