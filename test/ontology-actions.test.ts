@@ -340,3 +340,12 @@ test("actions: register_node dry-run does not create the node", async () => {
   assert.equal(dry.outcome, "dry_run");
   assert.equal(await store.getObject("Node", "n-new"), undefined);
 });
+
+test("actions: drain_node by a viewer is denied, leaves the node online and the audit chain still verifies", async () => {
+  const { actions, store, audit } = await seeded();
+  const r = await actions.invoke(viewer, "drain_node", { id: "n1" });
+  assert.equal(r.ok, false);
+  assert.equal(r.outcome, "denied");
+  assert.equal((await store.getObject("Node", "n1"))!.data.state, "online");
+  assert.equal((await audit.verify()).ok, true);
+});
