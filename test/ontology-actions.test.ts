@@ -360,3 +360,13 @@ test("actions: a provisioner cannot drain or restart, and the node and service s
   assert.equal((await store.getObject("Service", "s1"))!.data.restarts, 2);
   assert.equal((await audit.verify()).ok, true);
 });
+
+test("actions: restart_service on an unknown tenant's service by a viewer is denied and leaves counters unchanged", async () => {
+  const { actions, store, audit } = await seeded();
+  const r = await actions.invoke(viewer, "restart_service", { id: "s1" });
+  assert.equal(r.outcome, "denied");
+  const s = await store.getObject("Service", "s1");
+  assert.equal(s!.data.restarts, 2);
+  assert.equal(s!.data.status, "stopped");
+  assert.equal((await audit.verify()).ok, true);
+});
