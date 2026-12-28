@@ -326,3 +326,10 @@ test("actions: restart_service on a service without a restarts counter starts it
   assert.equal(s.data.restarts, 1);
   assert.equal(s.data.status, "running");
 });
+
+test("actions: drain_node dry-run leaves the node state untouched", async () => {
+  const { actions, store } = await seeded();
+  const dry = await actions.invoke(opA, "drain_node", { id: "n1" }, { dryRun: true });
+  assert.equal(dry.outcome, "dry_run");
+  assert.equal((await store.getObject("Node", "n1"))!.data.state, "online");
+});
