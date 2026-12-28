@@ -333,3 +333,10 @@ test("actions: drain_node dry-run leaves the node state untouched", async () => 
   assert.equal(dry.outcome, "dry_run");
   assert.equal((await store.getObject("Node", "n1"))!.data.state, "online");
 });
+
+test("actions: register_node dry-run does not create the node", async () => {
+  const { actions, store } = await seeded();
+  const dry = await actions.invoke(opA, "register_node", { id: "n-new", tenant_id: "tA", kind: "host" }, { dryRun: true });
+  assert.equal(dry.outcome, "dry_run");
+  assert.equal(await store.getObject("Node", "n-new"), undefined);
+});
