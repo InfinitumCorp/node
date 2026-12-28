@@ -322,3 +322,10 @@ test("shortestPath to self returns the single start step, and direction=out igno
   assert.equal(await s.shortestPath(a2, a1, { direction: "out" }), undefined);
   assert.equal((await s.shortestPath(a2, a1, { direction: "both" }))?.length, 2);
 });
+
+test("getObject of a missing key is undefined and a numeric key for a string-typed primary key is refused", async () => {
+  const s = await store();
+  assert.equal(await s.getObject("Node", "nope"), undefined);
+  await assert.rejects(s.putObject("Service", { id: 42, name: "dns" }), code("invalid_object"));
+  assert.equal(await s.getObject("Service", "42"), undefined);
+});
