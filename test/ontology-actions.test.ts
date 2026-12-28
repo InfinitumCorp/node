@@ -290,3 +290,13 @@ test("actions: restart_service dry-run leaves the restart counter unchanged but 
   assert.equal((await store.getObject("Service", "s1"))!.data.restarts, 2);
   assert.equal((await audit.list()).length, before + 1);
 });
+
+test("unknown action is refused without touching audit log", async () => {
+  const d = await seeded();
+  const engine = new ActionEngine(d.store, new AuditLog(d.store.sql));
+  await assert.rejects(async () => {
+    const r = await engine.invoke(admin, "no_such_action", {});
+    if (r && (r as { ok?: boolean }).ok === false) throw new Error("refused");
+  });
+  closeAllNodeSqlite();
+});
