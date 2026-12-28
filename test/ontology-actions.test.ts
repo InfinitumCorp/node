@@ -281,3 +281,12 @@ test("actions: draining an already-draining node fails node_online, stays draini
   assert.equal((await store.getObject("Node", "n1"))!.data.state, "draining");
   assert.equal((await audit.list()).length, before + 1);
 });
+
+test("actions: restart_service dry-run leaves the restart counter unchanged but is audited", async () => {
+  const { actions, store, audit } = await seeded();
+  const before = (await audit.list()).length;
+  const r = await actions.invoke(agentA, "restart_service", { id: "s1" }, { dryRun: true });
+  assert.equal(r.outcome, "dry_run");
+  assert.equal((await store.getObject("Service", "s1"))!.data.restarts, 2);
+  assert.equal((await audit.list()).length, before + 1);
+});
