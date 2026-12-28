@@ -308,3 +308,21 @@ test("actions: register_node for an existing id fails node_not_registered and le
   assert.equal(r.outcome, "precondition_failed");
   assert.equal((await store.getObject("Node", "n1"))!.data.kind, "gateway");
 });
+
+test("actions: an agent of tenant A cannot restart tenant B's service and its restart counter is untouched", async () => {
+  const { store, actions } = await seeded();
+  const r = await actions.invoke(agentA, "restart_service", { id: "s9" });
+  assert.notEqual(r.outcome, "committed");
+  const s = (await store.getObject("Service", "s9"))!;
+  assert.equal(s.data.status, "stopped");
+  assert.equal(s.data.restarts, undefined);
+});
+
+test("actions: restart_service on a service without a restarts counter starts it at 1", async () => {
+  const { store, actions } = await seeded();
+  const r = await actions.invoke(admin, "restart_service", { id: "s9" });
+  assert.equal(r.outcome, "committed");
+  const s = (await store.getObject("Service", "s9"))!;
+  assert.equal(s.data.restarts, 1);
+  assert.equal(s.data.status, "running");
+});
