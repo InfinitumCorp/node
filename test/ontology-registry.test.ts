@@ -260,3 +260,9 @@ test("registry lists object and link types after registration", () => {
   assert.deepEqual(r.listLinkTypes().map((l) => l.id), ["Node-hosts-Service"]);
   assert.equal(r.getObjectType("Missing"), undefined);
 });
+
+test("registry refuses a duplicate object type id and keeps the original", () => {
+  const r = base();
+  assert.throws(() => r.registerObjectType({ id: "Node", name: "Other", schemaVersion: 1, primaryKey: "id", properties: { id: { type: "string", required: true } } } as any));
+  assert.equal(r.getObjectType("Node")?.name, "Node");
+});
