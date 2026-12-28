@@ -219,3 +219,10 @@ test("lineage: kindOf returns the id prefix kind", async () => {
   assert.equal(kindOf("consumer:dashboard"), "consumer");
   assert.equal(kindOf("agent:ops"), "agent");
 });
+
+test("lineage: re-adding a node is idempotent and does not duplicate it", async () => {
+  const g = await fresh();
+  await g.addNode("source:probe");
+  await g.addNode("source:probe");
+  assert.equal((await g.listNodes("source")).filter((n) => n.id === "source:probe").length, 1);
+});
