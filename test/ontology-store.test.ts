@@ -297,3 +297,16 @@ test("unknown object type and unknown link type are rejected with stable codes",
   await s.putObject("Service", { id: "s1" });
   await assert.rejects(s.link("Node-ghosts-Service", "n1", "s1"), code("unknown_link_type"));
 });
+
+test("deleteObject and unlink report false for missing entries and true once for present ones", async () => {
+  const s = await store();
+  await s.putObject("Node", { id: "n1", region: "eu" });
+  await s.putObject("Node", { id: "n2", region: "eu" });
+  assert.equal(await s.deleteObject("Node", "ghost"), false);
+  assert.equal(await s.unlink("Node-peers_with-Node", "n1", "n2"), false);
+  await s.link("Node-peers_with-Node", "n1", "n2");
+  assert.equal(await s.unlink("Node-peers_with-Node", "n1", "n2"), true);
+  assert.equal(await s.unlink("Node-peers_with-Node", "n1", "n2"), false);
+  assert.equal(await s.deleteObject("Node", "n1"), true);
+  assert.equal(await s.deleteObject("Node", "n1"), false);
+});
