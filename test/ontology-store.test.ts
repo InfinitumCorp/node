@@ -341,3 +341,13 @@ test("shortestPath honours maxDepth and reachable clamps depth 0 to one hop", as
   assert.equal((await s.shortestPath(from, to, { maxDepth: 2 }))?.length, 3);
   assert.deepEqual((await s.reachable("Node", "p1", { maxDepth: 0 })).map((x) => x.pk), ["p2"]);
 });
+
+test("re-linking an existing link is idempotent: one stored row and the original createdAt", async () => {
+  const s = await store();
+  await s.putObject("Node", { id: "n1", region: "eu" });
+  await s.putObject("Service", { id: "s1" });
+  const first = await s.link("Node-hosts-Service", "n1", "s1");
+  const again = await s.link("Node-hosts-Service", "n1", "s1");
+  assert.equal((await s.listLinks("Node-hosts-Service")).length, 1);
+  assert.deepEqual(again, first);
+});
