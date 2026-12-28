@@ -329,3 +329,15 @@ test("getObject of a missing key is undefined and a numeric key for a string-typ
   await assert.rejects(s.putObject("Service", { id: 42, name: "dns" }), code("invalid_object"));
   assert.equal(await s.getObject("Service", "42"), undefined);
 });
+
+test("shortestPath honours maxDepth and reachable clamps depth 0 to one hop", async () => {
+  const s = await store();
+  for (const id of ["p1", "p2", "p3"]) await s.putObject("Node", { id, region: "eu" });
+  await s.link("Node-peers_with-Node", "p1", "p2");
+  await s.link("Node-peers_with-Node", "p2", "p3");
+  const from = { typeId: "Node", pk: "p1" };
+  const to = { typeId: "Node", pk: "p3" };
+  assert.equal(await s.shortestPath(from, to, { maxDepth: 1 }), undefined);
+  assert.equal((await s.shortestPath(from, to, { maxDepth: 2 }))?.length, 3);
+  assert.deepEqual((await s.reachable("Node", "p1", { maxDepth: 0 })).map((x) => x.pk), ["p2"]);
+});
