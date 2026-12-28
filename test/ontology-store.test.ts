@@ -310,3 +310,15 @@ test("deleteObject and unlink report false for missing entries and true once for
   assert.equal(await s.deleteObject("Node", "n1"), true);
   assert.equal(await s.deleteObject("Node", "n1"), false);
 });
+
+test("shortestPath to self returns the single start step, and direction=out ignores reverse links", async () => {
+  const s = await store();
+  for (const id of ["a1", "a2"]) await s.putObject("Node", { id, region: "eu" });
+  await s.link("Node-peers_with-Node", "a1", "a2");
+  const a1 = { typeId: "Node", pk: "a1" };
+  const a2 = { typeId: "Node", pk: "a2" };
+  assert.deepEqual((await s.shortestPath(a1, a1))?.map((x) => x.pk), ["a1"]);
+  assert.equal((await s.shortestPath(a1, a2, { direction: "out" }))?.length, 2);
+  assert.equal(await s.shortestPath(a2, a1, { direction: "out" }), undefined);
+  assert.equal((await s.shortestPath(a2, a1, { direction: "both" }))?.length, 2);
+});
