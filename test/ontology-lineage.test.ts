@@ -212,3 +212,10 @@ test("lineage: impact depth limit applies and cycles are refused", async () => {
   const shallow = await g.impact("source:a", { depth: 1 });
   assert.deepEqual(shallow.entries.map((e) => e.node.id), ["transform:t"]);
 });
+
+test("lineage: kindOf returns the id prefix kind", async () => {
+  const { kindOf } = await import("../src/ontology/lineage.ts");
+  assert.equal(kindOf("source:hotspots"), "source");
+  assert.equal(kindOf("consumer:dashboard"), "consumer");
+  assert.equal(kindOf("agent:ops"), "agent");
+});
