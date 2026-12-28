@@ -270,3 +270,14 @@ test("actions: admin may drain a node in any tenant", async () => {
   assert.equal(r.outcome, "committed");
   assert.equal((await store.getObject("Node", "n9"))!.data.state, "draining");
 });
+
+test("actions: draining an already-draining node fails node_online, stays draining and is audited", async () => {
+  const { actions, store, audit } = await seeded();
+  assert.equal((await actions.invoke(opA, "drain_node", { id: "n1" })).outcome, "committed");
+  const before = (await audit.list()).length;
+  const r = await actions.invoke(opA, "drain_node", { id: "n1" });
+  assert.equal(r.ok, false);
+  assert.equal(r.outcome, "precondition_failed");
+  assert.equal((await store.getObject("Node", "n1"))!.data.state, "draining");
+  assert.equal((await audit.list()).length, before + 1);
+});

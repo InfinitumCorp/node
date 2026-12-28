@@ -297,3 +297,28 @@ test("unknown object type and unknown link type are rejected with stable codes",
   await s.putObject("Service", { id: "s1" });
   await assert.rejects(s.link("Node-ghosts-Service", "n1", "s1"), code("unknown_link_type"));
 });
+
+test("deleteObject and unlink report false for missing entries and true once for present ones", async () => {
+  const s = await store();
+  await s.putObject("Node", { id: "n1", region: "eu" });
+  await s.putObject("Node", { id: "n2", region: "eu" });
+  assert.equal(await s.deleteObject("Node", "ghost"), false);
+  assert.equal(await s.unlink("Node-peers_with-Node", "n1", "n2"), false);
+  await s.link("Node-peers_with-Node", "n1", "n2");
+  assert.equal(await s.unlink("Node-peers_with-Node", "n1", "n2"), true);
+  assert.equal(await s.unlink("Node-peers_with-Node", "n1", "n2"), false);
+  assert.equal(await s.deleteObject("Node", "n1"), true);
+  assert.equal(await s.deleteObject("Node", "n1"), false);
+});
+
+test("shortestPath to self returns the single start step, and direction=out ignores reverse links", async () => {
+  const s = await store();
+  for (const id of ["a1", "a2"]) await s.putObject("Node", { id, region: "eu" });
+  await s.link("Node-peers_with-Node", "a1", "a2");
+  const a1 = { typeId: "Node", pk: "a1" };
+  const a2 = { typeId: "Node", pk: "a2" };
+  assert.deepEqual((await s.shortestPath(a1, a1))?.map((x) => x.pk), ["a1"]);
+  assert.equal((await s.shortestPath(a1, a2, { direction: "out" }))?.length, 2);
+  assert.equal(await s.shortestPath(a2, a1, { direction: "out" }), undefined);
+  assert.equal((await s.shortestPath(a2, a1, { direction: "both" }))?.length, 2);
+});

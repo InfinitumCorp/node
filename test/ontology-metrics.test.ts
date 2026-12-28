@@ -183,3 +183,11 @@ test("compileMetric is deterministic for the same definition", async () => {
   assert.deepEqual(compileMetric(d.store.registry, m), compileMetric(d.store.registry, m));
   closeAllNodeSqlite();
 });
+
+test("compileMetric refuses count/ratio over degree and numeric aggregates over the primary key", () => {
+  const r = domainRegistry();
+  const m = (computation: string, targetTypeId = "Node") => ({ id: "x", name: "x", targetTypeId, computation });
+  assert.throws(() => compileMetric(r, m("count(degree(Node-peers_with-Node))")), code("invalid_metric"));
+  assert.throws(() => compileMetric(r, m("ratio(degree(Node-peers_with-Node))")), code("invalid_metric"));
+  assert.throws(() => compileMetric(r, m("sum(id)")), code("invalid_metric"));
+});
