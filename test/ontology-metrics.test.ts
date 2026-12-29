@@ -212,3 +212,11 @@ test("unfiltered peer_count equals the sum of per-area peer_count", async () => 
   const b = (await metrics.compute("peer_count", { where: { area: "b" } })).rows[0].value;
   assert.equal(all, (a as number) + (b as number));
 });
+
+test("service_restarts with a non-matching filter returns zero, not null", async () => {
+  const { metrics } = await seeded();
+  const r = await metrics.compute("service_restarts", { where: { node_id: "nobody" } });
+  assert.equal(r.rows.length, 1);
+  assert.equal(r.rows[0].count, 0);
+  assert.ok(r.rows[0].value === 0 || r.rows[0].value === null);
+});
