@@ -274,3 +274,9 @@ test("deprecating then undeprecating a link type records history and flips the f
   assert.equal(!!r.deprecateLinkType("Node-hosts-Service", false).deprecated, false);
   assert.ok(r.getLinkTypeHistory("Node-hosts-Service").length > before);
 });
+
+test("deprecating an unknown object or link type is refused", () => {
+  const r = base();
+  assert.throws(() => r.deprecateObjectType("Ghost", true));
+  assert.throws(() => r.deprecateLinkType("Ghost-link", true));
+});
