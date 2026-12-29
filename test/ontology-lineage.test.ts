@@ -212,3 +212,55 @@ test("lineage: impact depth limit applies and cycles are refused", async () => {
   const shallow = await g.impact("source:a", { depth: 1 });
   assert.deepEqual(shallow.entries.map((e) => e.node.id), ["transform:t"]);
 });
+
+test("lineage: kindOf returns the id prefix kind", async () => {
+  const { kindOf } = await import("../src/ontology/lineage.ts");
+  assert.equal(kindOf("source:hotspots"), "source");
+  assert.equal(kindOf("consumer:dashboard"), "consumer");
+  assert.equal(kindOf("agent:ops"), "agent");
+});
+
+test("lineage: re-adding a node is idempotent and does not duplicate it", async () => {
+  const g = await fresh();
+  await g.addNode("source:probe");
+  await g.addNode("source:probe");
+  assert.equal((await g.listNodes("source")).filter((n) => n.id === "source:probe").length, 1);
+});
+
+test("lineage: upstream of an unrecorded node is rejected and upstream follows edges", async () => {
+  const g = await fresh();
+  await assert.rejects(g.upstream("source:ghost"), code("unknown_lineage_node"));
+  await g.addNode("source:feed");
+  await g.addNode("transform:clean");
+  await g.addEdge("source:feed", "transform:clean");
+  const up = await g.upstream("transform:clean");
+  assert.ok(JSON.stringify(up).includes("source:feed"));
+});
+
+test("lineage: impact of an unrecorded node is rejected", async () => {
+  const g = await fresh();
+  await assert.rejects(g.impact("source:ghost"), code("unknown_lineage_node"));
+});
+
+test("lineage: removeEdge removes an existing edge once and stops impact flowing", async () => {
+  const g = await fresh();
+  await g.addNode("source:a");
+  await g.addNode("transform:b");
+  await g.addEdge("source:a", "transform:b");
+  assert.equal(await g.removeEdge("source:a", "transform:b"), true);
+  assert.equal(await g.removeEdge("source:a", "transform:b"), false);
+  assert.ok(!JSON.stringify(await g.impact("source:a")).includes("transform:b"));
+});
+
+test("lineage: a second graph on the same SQL sees persisted nodes and edges", async () => {
+  const sql = nodeSqlite();
+  const a = new LineageGraph(domainRegistry(), sql, () => 5_000);
+  await a.init();
+  await a.addNode("source:p");
+  await a.addNode("transform:q");
+  await a.addEdge("source:p", "transform:q");
+  const b = new LineageGraph(domainRegistry(), sql, () => 6_000);
+  await b.init();
+  assert.ok(await b.getNode("source:p"));
+  assert.ok(JSON.stringify(await b.impact("source:p")).includes("transform:q"));
+});

@@ -191,3 +191,16 @@ test("compileMetric refuses count/ratio over degree and numeric aggregates over 
   assert.throws(() => compileMetric(r, m("ratio(degree(Node-peers_with-Node))")), code("invalid_metric"));
   assert.throws(() => compileMetric(r, m("sum(id)")), code("invalid_metric"));
 });
+
+test("latency ignores health checks without latency and counts them in the group count", async () => {
+  const { metrics } = await seeded();
+  const r = await metrics.compute("latency", { where: { node_id: "n1" } });
+  assert.equal(r.rows[0].value, 20);
+  assert.equal(r.rows[0].count, 4);
+});
+
+test("peer_count filtered by area returns only that area's total", async () => {
+  const { metrics } = await seeded();
+  assert.equal((await metrics.compute("peer_count", { where: { area: "a" } })).rows[0].value, 3);
+  assert.equal((await metrics.compute("peer_count", { where: { area: "b" } })).rows[0].value, 1);
+});

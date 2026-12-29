@@ -322,3 +322,32 @@ test("shortestPath to self returns the single start step, and direction=out igno
   assert.equal(await s.shortestPath(a2, a1, { direction: "out" }), undefined);
   assert.equal((await s.shortestPath(a2, a1, { direction: "both" }))?.length, 2);
 });
+
+test("getObject of a missing key is undefined and a numeric key for a string-typed primary key is refused", async () => {
+  const s = await store();
+  assert.equal(await s.getObject("Node", "nope"), undefined);
+  await assert.rejects(s.putObject("Service", { id: 42, name: "dns" }), code("invalid_object"));
+  assert.equal(await s.getObject("Service", "42"), undefined);
+});
+
+test("shortestPath honours maxDepth and reachable clamps depth 0 to one hop", async () => {
+  const s = await store();
+  for (const id of ["p1", "p2", "p3"]) await s.putObject("Node", { id, region: "eu" });
+  await s.link("Node-peers_with-Node", "p1", "p2");
+  await s.link("Node-peers_with-Node", "p2", "p3");
+  const from = { typeId: "Node", pk: "p1" };
+  const to = { typeId: "Node", pk: "p3" };
+  assert.equal(await s.shortestPath(from, to, { maxDepth: 1 }), undefined);
+  assert.equal((await s.shortestPath(from, to, { maxDepth: 2 }))?.length, 3);
+  assert.deepEqual((await s.reachable("Node", "p1", { maxDepth: 0 })).map((x) => x.pk), ["p2"]);
+});
+
+test("re-linking an existing link is idempotent: one stored row and the original createdAt", async () => {
+  const s = await store();
+  await s.putObject("Node", { id: "n1", region: "eu" });
+  await s.putObject("Service", { id: "s1" });
+  const first = await s.link("Node-hosts-Service", "n1", "s1");
+  const again = await s.link("Node-hosts-Service", "n1", "s1");
+  assert.equal((await s.listLinks("Node-hosts-Service")).length, 1);
+  assert.deepEqual(again, first);
+});

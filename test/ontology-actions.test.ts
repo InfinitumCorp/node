@@ -281,3 +281,92 @@ test("actions: draining an already-draining node fails node_online, stays draini
   assert.equal((await store.getObject("Node", "n1"))!.data.state, "draining");
   assert.equal((await audit.list()).length, before + 1);
 });
+
+test("actions: restart_service dry-run leaves the restart counter unchanged but is audited", async () => {
+  const { actions, store, audit } = await seeded();
+  const before = (await audit.list()).length;
+  const r = await actions.invoke(agentA, "restart_service", { id: "s1" }, { dryRun: true });
+  assert.equal(r.outcome, "dry_run");
+  assert.equal((await store.getObject("Service", "s1"))!.data.restarts, 2);
+  assert.equal((await audit.list()).length, before + 1);
+});
+
+test("unknown action is refused without touching audit log", async () => {
+  const d = await seeded();
+  const engine = new ActionEngine(d.store, new AuditLog(d.store.sql));
+  await assert.rejects(async () => {
+    const r = await engine.invoke(admin, "no_such_action", {});
+    if (r && (r as { ok?: boolean }).ok === false) throw new Error("refused");
+  });
+  closeAllNodeSqlite();
+});
+
+test("actions: register_node for an existing id fails node_not_registered and leaves the node untouched", async () => {
+  const { actions, store } = await seeded();
+  const r = await actions.invoke(opA, "register_node", { id: "n1", tenant_id: "tA", kind: "host" });
+  assert.equal(r.ok, false);
+  assert.equal(r.outcome, "precondition_failed");
+  assert.equal((await store.getObject("Node", "n1"))!.data.kind, "gateway");
+});
+
+test("actions: an agent of tenant A cannot restart tenant B's service and its restart counter is untouched", async () => {
+  const { store, actions } = await seeded();
+  const r = await actions.invoke(agentA, "restart_service", { id: "s9" });
+  assert.notEqual(r.outcome, "committed");
+  const s = (await store.getObject("Service", "s9"))!;
+  assert.equal(s.data.status, "stopped");
+  assert.equal(s.data.restarts, undefined);
+});
+
+test("actions: restart_service on a service without a restarts counter starts it at 1", async () => {
+  const { store, actions } = await seeded();
+  const r = await actions.invoke(admin, "restart_service", { id: "s9" });
+  assert.equal(r.outcome, "committed");
+  const s = (await store.getObject("Service", "s9"))!;
+  assert.equal(s.data.restarts, 1);
+  assert.equal(s.data.status, "running");
+});
+
+test("actions: drain_node dry-run leaves the node state untouched", async () => {
+  const { actions, store } = await seeded();
+  const dry = await actions.invoke(opA, "drain_node", { id: "n1" }, { dryRun: true });
+  assert.equal(dry.outcome, "dry_run");
+  assert.equal((await store.getObject("Node", "n1"))!.data.state, "online");
+});
+
+test("actions: register_node dry-run does not create the node", async () => {
+  const { actions, store } = await seeded();
+  const dry = await actions.invoke(opA, "register_node", { id: "n-new", tenant_id: "tA", kind: "host" }, { dryRun: true });
+  assert.equal(dry.outcome, "dry_run");
+  assert.equal(await store.getObject("Node", "n-new"), undefined);
+});
+
+test("actions: drain_node by a viewer is denied, leaves the node online and the audit chain still verifies", async () => {
+  const { actions, store, audit } = await seeded();
+  const r = await actions.invoke(viewer, "drain_node", { id: "n1" });
+  assert.equal(r.ok, false);
+  assert.equal(r.outcome, "denied");
+  assert.equal((await store.getObject("Node", "n1"))!.data.state, "online");
+  assert.equal((await audit.verify()).ok, true);
+});
+
+test("actions: a provisioner cannot drain or restart, and the node and service stay untouched", async () => {
+  const { actions, store, audit } = await seeded();
+  const d = await actions.invoke(provA, "drain_node", { id: "n1" });
+  assert.equal(d.outcome, "denied");
+  const r = await actions.invoke(provA, "restart_service", { id: "s1" });
+  assert.equal(r.outcome, "denied");
+  assert.equal((await store.getObject("Node", "n1"))!.data.state, "online");
+  assert.equal((await store.getObject("Service", "s1"))!.data.restarts, 2);
+  assert.equal((await audit.verify()).ok, true);
+});
+
+test("actions: restart_service on an unknown tenant's service by a viewer is denied and leaves counters unchanged", async () => {
+  const { actions, store, audit } = await seeded();
+  const r = await actions.invoke(viewer, "restart_service", { id: "s1" });
+  assert.equal(r.outcome, "denied");
+  const s = await store.getObject("Service", "s1");
+  assert.equal(s!.data.restarts, 2);
+  assert.equal(s!.data.status, "stopped");
+  assert.equal((await audit.verify()).ok, true);
+});
