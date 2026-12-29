@@ -351,3 +351,13 @@ test("re-linking an existing link is idempotent: one stored row and the original
   assert.equal((await s.listLinks("Node-hosts-Service")).length, 1);
   assert.deepEqual(again, first);
 });
+
+test("one-to-one cardinality also blocks a second source claiming the same target", async () => {
+  const s = await store();
+  await s.putObject("Service", { id: "s1" });
+  await s.putObject("Service", { id: "s2" });
+  await s.putObject("Route", { id: "r1" });
+  await s.link("Service-primary-Route", "s1", "r1");
+  await assert.rejects(s.link("Service-primary-Route", "s2", "r1"), code("cardinality"));
+  assert.equal((await s.listLinks("Service-primary-Route")).length, 1);
+});

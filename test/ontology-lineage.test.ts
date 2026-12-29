@@ -264,3 +264,17 @@ test("lineage: a second graph on the same SQL sees persisted nodes and edges", a
   assert.ok(await b.getNode("source:p"));
   assert.ok(JSON.stringify(await b.impact("source:p")).includes("transform:q"));
 });
+
+test("lineage: listNodes filters by kind and re-adding merges meta while keeping createdAt", async () => {
+  const g = await fresh();
+  const first = await g.addNode("source:s1", { meta: { system: "d1" } });
+  await g.addNode("source:s2");
+  await g.addNode("consumer:c1");
+  assert.deepEqual((await g.listNodes("source")).map((n) => n.id), ["source:s1", "source:s2"]);
+  assert.deepEqual((await g.listNodes("consumer")).map((n) => n.id), ["consumer:c1"]);
+  assert.equal((await g.listNodes()).length, 3);
+  const again = await g.addNode("source:s1", { meta: { owner: "ops" } });
+  assert.equal(again.createdAt, first.createdAt);
+  assert.ok(again.updatedAt > first.updatedAt);
+  assert.deepEqual(again.meta, { system: "d1", owner: "ops" });
+});
