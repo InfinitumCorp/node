@@ -236,3 +236,8 @@ test("lineage: upstream of an unrecorded node is rejected and upstream follows e
   const up = await g.upstream("transform:clean");
   assert.ok(JSON.stringify(up).includes("source:feed"));
 });
+
+test("lineage: impact of an unrecorded node is rejected", async () => {
+  const g = await fresh();
+  await assert.rejects(g.impact("source:ghost"), code("unknown_lineage_node"));
+});
