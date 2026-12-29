@@ -226,3 +226,13 @@ test("lineage: re-adding a node is idempotent and does not duplicate it", async 
   await g.addNode("source:probe");
   assert.equal((await g.listNodes("source")).filter((n) => n.id === "source:probe").length, 1);
 });
+
+test("lineage: upstream of an unrecorded node is rejected and upstream follows edges", async () => {
+  const g = await fresh();
+  await assert.rejects(g.upstream("source:ghost"), code("unknown_lineage_node"));
+  await g.addNode("source:feed");
+  await g.addNode("transform:clean");
+  await g.addEdge("source:feed", "transform:clean");
+  const up = await g.upstream("transform:clean");
+  assert.ok(JSON.stringify(up).includes("source:feed"));
+});
