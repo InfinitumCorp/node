@@ -251,3 +251,16 @@ test("lineage: removeEdge removes an existing edge once and stops impact flowing
   assert.equal(await g.removeEdge("source:a", "transform:b"), false);
   assert.ok(!JSON.stringify(await g.impact("source:a")).includes("transform:b"));
 });
+
+test("lineage: a second graph on the same SQL sees persisted nodes and edges", async () => {
+  const sql = nodeSqlite();
+  const a = new LineageGraph(domainRegistry(), sql, () => 5_000);
+  await a.init();
+  await a.addNode("source:p");
+  await a.addNode("transform:q");
+  await a.addEdge("source:p", "transform:q");
+  const b = new LineageGraph(domainRegistry(), sql, () => 6_000);
+  await b.init();
+  assert.ok(await b.getNode("source:p"));
+  assert.ok(JSON.stringify(await b.impact("source:p")).includes("transform:q"));
+});
