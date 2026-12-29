@@ -241,3 +241,13 @@ test("lineage: impact of an unrecorded node is rejected", async () => {
   const g = await fresh();
   await assert.rejects(g.impact("source:ghost"), code("unknown_lineage_node"));
 });
+
+test("lineage: removeEdge removes an existing edge once and stops impact flowing", async () => {
+  const g = await fresh();
+  await g.addNode("source:a");
+  await g.addNode("transform:b");
+  await g.addEdge("source:a", "transform:b");
+  assert.equal(await g.removeEdge("source:a", "transform:b"), true);
+  assert.equal(await g.removeEdge("source:a", "transform:b"), false);
+  assert.ok(!JSON.stringify(await g.impact("source:a")).includes("transform:b"));
+});
