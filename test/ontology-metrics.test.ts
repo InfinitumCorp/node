@@ -204,3 +204,11 @@ test("peer_count filtered by area returns only that area's total", async () => {
   assert.equal((await metrics.compute("peer_count", { where: { area: "a" } })).rows[0].value, 3);
   assert.equal((await metrics.compute("peer_count", { where: { area: "b" } })).rows[0].value, 1);
 });
+
+test("unfiltered peer_count equals the sum of per-area peer_count", async () => {
+  const { metrics } = await seeded();
+  const all = (await metrics.compute("peer_count")).rows[0].value;
+  const a = (await metrics.compute("peer_count", { where: { area: "a" } })).rows[0].value;
+  const b = (await metrics.compute("peer_count", { where: { area: "b" } })).rows[0].value;
+  assert.equal(all, (a as number) + (b as number));
+});
