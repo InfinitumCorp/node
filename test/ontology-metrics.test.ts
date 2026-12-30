@@ -220,3 +220,8 @@ test("service_restarts with a non-matching filter returns zero, not null", async
   assert.equal(r.rows[0].count, 0);
   assert.ok(r.rows[0].value === 0 || r.rows[0].value === null);
 });
+
+test("computing an unregistered metric rejects", async () => {
+  const { metrics } = await seeded();
+  await assert.rejects(() => metrics.compute("no_such_metric"), (e: unknown) => e instanceof OntologyError);
+});
