@@ -15,7 +15,7 @@ Free community Wi-Fi: fixed gateways at venues and homes, extended by Nøde rout
 | `src/consent.ts` | Purposes, per-jurisdiction defaults, the append-only consent ledger |
 | `src/privacy.ts` | Geohash coarsening, hour buckets, small-group suppression, count rounding |
 | `src/store.ts` | Identity tables and analytics tables that never join |
-| `src/cid.ts` | Cumulus ID token verification (copied from `architect`) |
+| `src/cid.ts` | Cumulus ID token verification (copied from `conductor`) |
 | `src/crypt.ts`, `third_party/inf512-v1/` | Encryption at rest (inf512-v1) — [SECURITY-ENCRYPTION.md](SECURITY-ENCRYPTION.md) |
 | `web/` | The Nøde web app (installable PWA): find Wi-Fi, your data choices, host controls |
 | `firmware/openwrt/` | Router setup for Nøde Home / Business / Relay / Gateway: isolated guest AP, 802.11s mesh, SQM caps shared fairly between guests, schedule and daily limit |

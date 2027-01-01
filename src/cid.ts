@@ -1,5 +1,5 @@
 /**
- * Cumulus://ID for the Nøde API. Copied from InfinitumCorp/architect src/cid.ts (verifier only).
+ * Cumulus://ID for the Nøde API. Copied from InfinitumCorp/conductor src/cid.ts (verifier only).
  *
  * People sign in with Cumulus://ID (OIDC issuer https://id.cumuluscloud.app/realms/cumulus) and call
  * /api with its access token as a Bearer. The token is verified offline against the issuer JWKS
