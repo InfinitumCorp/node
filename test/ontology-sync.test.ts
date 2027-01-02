@@ -232,3 +232,16 @@ test("sync: since is clamped to the max window and a non-finite since falls back
   const future = await syncProductData({ sql, store, now: NOW + HOUR, since: NOW + 10 * DAY });
   assert.equal(future.since, NOW + HOUR);
 });
+
+test("sync: maxSamples caps mirrored samples to the latest ones and pruning handles more than one page of stale checks", async () => {
+  const { sql, hs } = await seedProduct();
+  const domain = await openDomain((r) => new OntologyStore(r, sql, () => NOW + 10_000));
+  const s = domain.store;
+  for (let i = 0; i < 1105; i++) {
+    await s.putObject("HealthCheck", { id: `hc_old_${i}`, node_id: hs.id, at: NOW - 30 * 86_400_000 + i, ok: true });
+  }
+  const report = await syncProductData({ sql, store: s, now: NOW + 10_000, maxSamples: 1 });
+  assert.equal(report.healthChecks, 1, "only the latest sample is mirrored");
+  assert.equal(report.pruned, 1105, "every stale check is pruned across pages");
+  assert.equal((await s.search("HealthCheck", { limit: 2000 })).length, 1);
+});
