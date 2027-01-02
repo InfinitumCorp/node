@@ -60,7 +60,10 @@ const routerState = (reported: string | null, existing: unknown): string =>
 export async function syncProductData(opts: ProductSyncOptions): Promise<ProductSyncReport> {
   const { sql, store } = opts;
   const at = opts.now ?? Date.now();
-  const since = opts.since ?? at - DEFAULT_SYNC_WINDOW_MS;
+  // Never look back further than the max window, and ignore a non-finite value (direct callers bypass the tool's validation).
+  const floor = at - MAX_SYNC_WINDOW_DAYS * 86_400_000;
+  const requested = typeof opts.since === "number" && Number.isFinite(opts.since) ? opts.since : at - DEFAULT_SYNC_WINDOW_MS;
+  const since = Math.min(at, Math.max(floor, requested));
   const maxSamples = Math.min(MAX_SYNC_SAMPLES, Math.max(0, opts.maxSamples ?? MAX_SYNC_SAMPLES));
   const report: ProductSyncReport = { at, since, tenants: 0, nodes: 0, healthChecks: 0, links: 0, skipped: 0, pruned: 0 };
 
