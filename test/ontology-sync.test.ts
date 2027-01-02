@@ -220,3 +220,15 @@ test("api: ontology_summary is admin-only and reports counts and a verified audi
     srv.close();
   }
 });
+
+test("sync: since is clamped to the max window and a non-finite since falls back to the default", async () => {
+  const { sql } = await seedProduct();
+  const store = (await openDomain((r) => new OntologyStore(r, sql, () => NOW + HOUR))).store;
+  const DAY = 86_400_000;
+  const far = await syncProductData({ sql, store, now: NOW + HOUR, since: 0 });
+  assert.equal(far.since, NOW + HOUR - 90 * DAY);
+  const nan = await syncProductData({ sql, store, now: NOW + HOUR, since: Number.NaN });
+  assert.equal(nan.since, NOW + HOUR - 7 * DAY);
+  const future = await syncProductData({ sql, store, now: NOW + HOUR, since: NOW + 10 * DAY });
+  assert.equal(future.since, NOW + HOUR);
+});
